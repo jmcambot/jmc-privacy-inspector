@@ -1,0 +1,41 @@
+EXEMPLE FICTIF • Aucun Mac analysé
+
+JMC Privacy Inspector    |    2026-12-30    |    v1.3.0
+Session courante • Lecture seule • Aucune transmission par le script
+Contrôle partiel. Voir les limites en fin de rapport.
+
+1   UMBER FINCH
+Le nom d’un fichier ne permet pas de savoir si un programme a été exécuté.
+  • Fichier nommé umber-finch.json (Claude Desktop × 1)
+
+2   DOMAINE s-cdn.anthropic.com
+Réponse HTTP en cache. Aucun lien avec Umber Finch n’est établi.
+  • Clé de cache pour cet hôte (Chrome × 1)
+  • Dont clé avec claude.ai comme site de contexte (Chrome × 1)
+  • Réponse HTTP 2xx dans une entrée de cache Chromium (Chrome × 1)
+  • Dont en-têtes GIF indiquant une image de 1 × 1 pixel (Chrome × 1)
+  • Chrome • Cache HTTP modifié le 2026-12-27
+Les dimensions de l’image ne renseignent pas sur la raison de son chargement.
+
+3   APPLICATION ET CONTEXTE
+  • Dossiers ou préférences de Claude Desktop (Claude Desktop × 1)
+  • Présence de claude.ai dans l’historique, distincte du sous-domaine (Chrome × 1)
+Une visite de claude.ai ne suffit pas à établir un appel au sous-domaine.
+
+4   CONFIGURATION LOCALE
+Aucune redirection locale du domaine dans hosts.
+Aucune connexion réseau n’a été tentée.
+
+5   PORTÉE ET LIMITES
+Clés Chromium 120 • Bases SQLite 1 • Fichiers d’état réseau 0
+Entrées Firefox 0 • Journaux de Claude 2
+Fichiers de démarrage 3 • Fichiers de liaison 0
+Dossiers repérés • Chrome.
+Un dossier ne suffit pas à confirmer que l’application est installée.
+Limites rencontrées
+  • Accès refusé ou lecture impossible (Safari × 1)
+
+Ce diagnostic ne lit ni le code des applications ni le contenu des fichiers Umber Finch.
+Un résultat négatif ne permet pas d’exclure une activité ancienne.
+D’autres sessions, caches purgés ou emplacements non couverts restent possibles.
+Ce diagnostic ne détermine pas si des documents ont été transmis.

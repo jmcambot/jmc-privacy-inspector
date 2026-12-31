@@ -1,0 +1,985 @@
+#!/usr/bin/perl -T
+# JMC Privacy Inspector • Jean-Michel Cambot • SPDX-License-Identifier: MIT
+# Read-only scans. Only an explicit report request creates a new file.
+# No DNS queries, HTTP requests or launching the apps being inspected.
+use strict;
+use warnings;
+use utf8;
+use Fcntl qw(:DEFAULT O_NOFOLLOW);
+use Errno qw(ENOENT ENOTDIR);
+use POSIX qw(strftime);
+use JSON::PP ();
+use Socket qw(AF_INET AF_INET6 inet_pton);
+BEGIN {
+    $ENV{PATH}='/usr/bin:/bin:/usr/sbin:/sbin';
+    delete @ENV{qw(IFS CDPATH ENV BASH_ENV PERL5OPT PERL5LIB PERLLIB SQLITE_HISTORY)};
+}
+use constant VERSION_DIAG => '1.3.0';
+my $host = 's-cdn.anthropic.com';
+my $origin = qr{\Ahttps?://s-cdn\.anthropic\.com\.?(?::[0-9]{1,5})?(?:[/?#]|\z)}i;
+my $magic = pack('H*','305c72a71b6dfbfc');
+my $endmagic = pack('H*','d8410d97456ffaf4');
+my $MiB = 1024*1024;
+our ($R,$src,$root,$home,$lib,$fake,$interactive,%dirs,%visited);
+our $lang='en';
+sub msg { return $lang eq 'fr' ? $_[1] : $_[0]; }
+
+# Keep JSON source keys stable across languages and existing installations.
+my %source_en=(
+    'Applications de la session' => 'User applications',
+    'Cache de mise à jour' => 'Update cache',
+    'Agents de la session' => 'User launch agents',
+    'Démarrage du système' => 'System startup',
+    'Processus macOS' => 'macOS processes',
+);
+sub source_name {
+    my ($key)=@_;
+    return $lang eq 'en' ? ($source_en{$key}//$key) : $key;
+}
+
+my %labels=(
+    UF_BIN => ['File named umber-finch.bin', 'Fichier nommé umber-finch.bin'],
+    UF_INIT => ['File named umber-finch.json', 'Fichier nommé umber-finch.json'],
+    UF_2 => ['File named umber-finch-2.json', 'Fichier nommé umber-finch-2.json'],
+    UF_3 => ['File named umber-finch-3.json', 'Fichier nommé umber-finch-3.json'],
+    UF_WORKER => ['Claude log mentioning the start of an Umber Finch process',
+        'Journal de Claude mentionnant le démarrage d’un processus Umber Finch'],
+    UF_OTHER => ['Similar filename, purpose unknown',
+        'Nom de fichier similaire, fonction inconnue'],
+    WEB_KEY => ['Cache key targeting this host',
+        'Clé de cache pour cet hôte'],
+    WEB_RESPONSE => ['Cached HTTP 2xx response in Chromium',
+        'Réponse HTTP 2xx dans une entrée de cache Chromium'],
+    WEB_PIXEL => ['Of those, GIF headers indicating a 1 × 1 pixel image',
+        'Dont en-têtes GIF indiquant une image de 1 × 1 pixel'],
+    WEB_PARTITION => ['Keys with claude.ai in the site context',
+        'Dont clé avec claude.ai comme site de contexte'],
+    WEB_STATE => ['Saved network properties for the host',
+        'Propriétés réseau du serveur conservées'],
+    WEB_HISTORY => ['URL for this host in a history database',
+        'Adresse de cet hôte dans une base d’historique'],
+    WEB_APPLE => ['Apple cache key for this host',
+        'Clé de cache Apple correspondant à cet hôte'],
+    WEB_FIREFOX => ['Firefox cache metadata for this host',
+        'Métadonnées de cache Firefox pour cet hôte'],
+    WEB_LOG => ['Domain mentioned in a Claude log',
+        'Mention du domaine dans un journal de Claude'],
+    WEB_TEXT => ['Unattributed mention in network data',
+        'Mention non attribuée dans des données réseau'],
+    SITE => ['claude.ai in history, counted separately from the subdomain',
+        'Présence de claude.ai dans l’historique, distincte du sous-domaine'],
+    APP => ['Claude Desktop application detected',
+        'Application Claude Desktop repérée'],
+    UPDATE => ['Possible Claude copy in the update cache',
+        'Copie possible de Claude dans le cache de mise à jour'],
+    APP_NAME => ['Claude application name found, identity unverified',
+        'Nom d’application Claude repéré, identité non vérifiée'],
+    RUNNING => ['Process associated with Claude Desktop',
+        'Processus lié à Claude Desktop observé'],
+    DATA => ['Claude Desktop folders or preferences',
+        'Dossiers ou préférences de Claude Desktop'],
+    LAUNCH => ['Reference to Claude Desktop in a startup file',
+        'Référence à Claude Desktop dans un fichier de démarrage'],
+    BRIDGE => ['Browser messaging file pointing to Claude Desktop',
+        'Fichier de liaison du navigateur avec Claude Desktop'],
+    EXT => ['Claude browser extension folder, activation unknown',
+        'Dossier de l’extension Claude pour navigateur, activation inconnue'],
+    HOSTS_V4 => ['Local IPv4 redirection in hosts',
+        'Redirection IPv4 locale dans hosts'],
+    HOSTS_V6 => ['Local IPv6 redirection in hosts',
+        'Redirection IPv6 locale dans hosts'],
+    HOSTS_OTHER => ['Other hosts entry, review needed',
+        'Autre redirection dans hosts, à examiner'],
+);
+my %reasons=(
+    access => ['Access denied or read failed',
+        'Accès refusé ou lecture impossible'],
+    changing => ['File changed or disappeared during the scan',
+        'Fichier disparu ou modifié en cours de lecture'],
+    symlink => ['Symbolic link skipped',
+        'Lien symbolique exclu'],
+    format => ['Unreadable or unknown format',
+        'Format illisible ou non reconnu'],
+    size => ['Read limit exceeded',
+        'Taille dépassant la limite de lecture'],
+    wal => ['Nonempty SQLite journal, recent changes may be missing',
+        'Journal SQLite non vide, changements récents non couverts'],
+    sqlite => ['Unreadable database or unknown schema',
+        'Base SQLite illisible ou schéma inconnu'],
+    process => ['Process list unavailable',
+        'Liste des processus indisponible'],
+    hosts => ['Cannot read the hosts file',
+        'Fichier hosts indisponible'],
+    gzip => ['Unreadable compressed log',
+        'Journal compressé illisible'],
+    identity => ['Cannot read application identifier',
+        'Identifiant d’application non lisible'],
+    version => ['Cannot read application version',
+        'Version de l’application non lisible'],
+    limit => ['Scan incomplete, safety limit reached',
+        'Parcours incomplet, limite de sécurité atteinte'],
+);
+sub language {
+    my ($requested)=@_;
+    return $requested if $requested eq 'en' || $requested eq 'fr';
+    for my $var (qw(LC_ALL LC_MESSAGES LANG)) {
+        my $locale=$ENV{$var}//'';
+        next if !$locale || $locale =~ /^(?:C|POSIX)(?:\.|$)/i;
+        return 'fr' if $locale =~ /^fr(?:[_\-.@]|$)/i;
+        return 'en' if $locale =~ /^[a-z]{2,3}(?:[_\-.@]|$)/i;
+    }
+    # Finder launches can lack a usable POSIX locale. Read only the first
+    # language code. Never store preferences in a report or execute their text.
+    if ($^O eq 'darwin') {
+        my $prefs=tool('/usr/bin/defaults','read','-g','AppleLanguages')//'';
+        return 'fr' if $prefs =~ /\A\s*\(\s*"?fr(?:[-_",\s)]|\z)/i;
+    }
+    return 'en';
+}
+
+sub findit {
+    my ($code,$n)=@_; $n=1 unless defined $n;
+    $R->{findings}{$code}{$src}+=$n if $n>0;
+}
+sub issue { $R->{warnings}{$_[0]}{$src}++; return; }
+sub covered { $R->{coverage}{$_[0]}++; }
+sub progress { print STDERR "  $_[0]\n" if $interactive; }
+sub total {
+    my ($r,$code)=@_; my $n=0;
+    $n+=$_ for values %{$r->{findings}{$code}||{}};
+    return $n;
+}
+# N'accepter que les emplacements fixes parcourus depuis les racines locales.
+# Aucun lien de dossier n'est suivi. Les chemins lus ne sont jamais imprimés.
+sub kind {
+    my ($p)=@_;
+    return $dirs{$p} if exists $dirs{$p};
+    return 'd' if $p eq '' || $p eq '/';
+    my $parent=substr($p,0,rindex($p,'/'));
+    return '' unless kind($parent) eq 'd';
+    my @s=lstat($p);
+    if (!@s) {
+        issue('access') unless $! == ENOENT || $! == ENOTDIR;
+        return '';
+    }
+    if (-l _) {issue('symlink');return '';}
+    if (-d _) { $dirs{$p}='d'; return 'd'; }
+    return -f _ ? 'f' : '';
+}
+sub names {
+    my ($p)=@_;
+    return () unless kind($p) eq 'd';
+    opendir(my $dh,$p) or do {issue('access');return ()};
+    my @names=grep { $_ ne '.' && $_ ne '..' } readdir($dh);
+    closedir $dh;
+    return @names;
+}
+sub reader {
+    my ($p)=@_;
+    return unless kind($p) eq 'f';
+    sysopen(my $f,$p,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) or return issue($! == ENOENT?'changing':'access');
+    binmode $f;
+    return issue('access') unless -f $f;
+    return $f;
+}
+sub small {
+    my ($p,$lim)=@_;my $f=reader($p) or return;
+    return issue('size') if -s $f > $lim;
+    my $n=read($f,my $buf,$lim+1);
+    return issue('access') unless defined $n;
+    return issue('size') if $n>$lim;
+    return $buf;
+}
+# Seuls des utilitaires Apple à chemins fixes reçoivent des arguments séparés.
+# Pas de shell. Pour les bases, SQLite ne reçoit que des requêtes agrégées.
+sub tool {
+    my ($bin,@args)=@_;
+    return unless -x $bin;
+    my @safe;
+    for my $arg (@args) {
+        return unless defined $arg && $arg =~ /\A([^\0\r\n]+)\z/;
+        push @safe,$1;
+    }
+    my $pid=open(my $pipe,'-|');return unless defined $pid;
+    unless ($pid) {
+        open(STDERR,'>','/dev/null') or POSIX::_exit(125);
+        open(STDIN,'<','/dev/null') or POSIX::_exit(125);
+        $ENV{LC_ALL}='C';
+        $ENV{HOME}='/var/empty' unless $bin eq '/usr/bin/defaults';
+        alarm 20;
+        exec {$bin} $bin,@safe or POSIX::_exit(126);
+    }
+    my $out='';
+    while (read($pipe,my $part,65536)) {
+        $out.=$part;
+        if (length($out)>8*$MiB) {close $pipe;return;}
+    }
+    close $pipe or return;
+    return $out;
+}
+sub search_log {
+    my ($file)=@_;
+    my $in=reader($file) or return;
+    my $f=$in;
+    if ($file=~/\.gz\z/i) {
+        $f=eval {require IO::Uncompress::Gunzip; IO::Uncompress::Gunzip->new($in,Transparent=>0,MultiStream=>1)};
+        return issue('gzip') unless $f;
+    }
+    my ($read,$last,$started,$domain)=(0,'',0,0);
+    my $max=128*$MiB;
+    while (1) {
+        my $n=read($f,my $buf,256*1024);
+        return issue('access') unless defined $n && $n>=0;
+        last unless $n;
+        if (($read+=$n)>$max) {issue('size');last;}
+        $buf=$last.$buf;
+        $started ||= index($buf,'[umber-finch] worker forked')>=0;
+        $domain ||= $buf =~ /(?<![a-z0-9_.-])s-cdn\.anthropic\.com(?=[\s:\/"'?\\#\],)]|\z)/i;
+        $last=substr($buf,-128);
+    }
+    findit('UF_WORKER') if $started;findit('WEB_LOG') if $domain;
+    covered('log');
+}
+sub classify_hosts {
+    local $src='macOS';
+    my $data=small("$root/private/etc/hosts",$MiB);
+    return issue('hosts') unless defined $data;
+    covered('hosts');
+    for (split /\n/,$data) {
+        s/#.*//;
+        my ($ip,@names)=split ' ',lc;
+        next unless @names && grep {$_ eq $host || $_ eq "$host."} @names;
+        my $v4=inet_pton(AF_INET,$ip);my $v6=inet_pton(AF_INET6,$ip);
+        if (defined $v4 && ($v4 eq "\0"x4 || ord($v4)==127)) {findit('HOSTS_V4');}
+        elsif (defined $v6 && ($v6 eq "\0"x16 || $v6 eq (("\0"x15)."\1"))) {findit('HOSTS_V6');}
+        else {findit('HOSTS_OTHER');}
+    }
+}
+sub bundle {
+    my ($dir,$cached)=@_;
+    my $p="$dir/Contents";
+    return unless kind($p) eq 'd';
+    my $plist="$p/Info.plist";
+    my $bid;
+    if (kind($plist) eq 'f') {
+        $bid=tool('/usr/bin/plutil','-extract','CFBundleIdentifier','raw','-o','-',$plist);
+        return if defined $bid && $bid!~/^com\.anthropic\.claudefordesktop(?:[.-][a-z0-9.-]+)?\s*\z/i;
+        my $ver=tool('/usr/bin/plutil','-extract','CFBundleShortVersionString','raw','-o','-',$plist);
+        if (defined $ver && $ver=~/\A([0-9]{1,8}(?:\.[0-9]{1,8}){1,4})\s*\z/) {push @{$R->{versions}},$1;}
+        else {issue('version');}
+    }
+    issue('identity') unless defined $bid;
+    findit($cached?'UPDATE':defined($bid)?'APP':'APP_NAME');
+    my $rd="$p/Resources";
+    # Only check for a named file on disk. Never open binaries or archives.
+    for my $sub ('','/resources','/app.asar.unpacked','/app.asar.unpacked/resources','/app/resources') {
+        findit('UF_BIN') if kind("$rd$sub/umber-finch.bin") eq 'f';
+    }
+}
+sub desktop {
+    local $src='Claude Desktop';
+    for my $pair (["$root/Applications",'Applications'],["$home/Applications",'Applications de la session']) {
+        my ($dir,$label)=@$pair;
+        local $src=$label;
+        for my $n (names($dir)) {
+            next unless $n=~/^Claude(?:[- ._].*)?\.app\z/i;
+            bundle("$dir/$n",0);
+        }
+    }
+    {
+        local $src='Cache de mise à jour';
+        for my $base ("$lib/Caches/com.anthropic.claudefordesktop.ShipIt","$lib/Caches/com.anthropic.claudefordesktop") {
+            for my $dir ($base,map {"$base/$_"} grep {/^(?:update[.-]|pending\z|ShipIt)/i} names($base)) {
+                for my $name (names($dir)) {
+                    bundle("$dir/$name",1) if $name=~/^Claude(?:[- ._].*)?\.app\z/i;
+                }
+            }
+        }
+    }
+    for my $n ('Claude','Claude-3p','Claude Nest') {
+        my $base="$lib/Application Support/$n";
+        for my $dir ($base,"$base/from-old-data-folder","$base/Claude-Data","$base/Local State/Claude") {
+            next unless kind($dir) eq 'd';
+            findit('DATA');
+            for my $f (names($dir)) {
+                next unless $f =~ /^umber[-_ .]finch(?:[-_. ][a-z0-9_-]++)*\z/i;
+                next unless kind("$dir/$f") eq 'f';
+                my %markers=('umber-finch.json'=>'UF_INIT','umber-finch-2.json'=>'UF_2','umber-finch-3.json'=>'UF_3','umber-finch.bin'=>'UF_BIN');
+                findit($markers{lc $f}||'UF_OTHER');
+            }
+        }
+        for my $dir ("$lib/Logs/$n","$base/logs","$base/from-old-data-folder/logs") {
+            for my $f (names($dir)) {
+                next unless $f=~/^(?:main|claude|desktop|app|renderer|browser)(?:[-._][a-z0-9_-]++)*\.log(?:\.\d+)?(?:\.gz)?\z/i;
+                search_log("$dir/$f");
+            }
+        }
+    }
+    for my $d ('Caches/Claude','Caches/com.anthropic.claudefordesktop','Caches/com.anthropic.claudefordesktop.ShipIt','Preferences/com.anthropic.claudefordesktop.plist','HTTPStorages/com.anthropic.claudefordesktop','HTTPStorages/com.anthropic.claudefordesktop.binarycookies','Saved Application State/com.anthropic.claudefordesktop.savedState','WebKit/com.anthropic.claudefordesktop','Logs/Claude') {
+        findit('DATA') if kind("$lib/$d");
+    }
+    for my $dir ("$lib/LaunchAgents","$root/Library/LaunchAgents","$root/Library/LaunchDaemons") {
+        local $src=$dir eq "$lib/LaunchAgents"?'Agents de la session':'Démarrage du système';
+        for my $n (names($dir)) {
+            next unless $n=~/\.plist\z/i;
+            my $data=small("$dir/$n",2*$MiB); next unless defined $data;
+            $data=~tr/\0//d;covered('launch');
+            findit('LAUNCH') if "$n $data" =~ m{com\.anthropic\.claudefordesktop|/Claude(?:-3p)?\.app/Contents/}i;
+        }
+    }
+    unless ($fake) {
+        local $src='Processus macOS';
+        my $ps=tool('/bin/ps','-ax','-o','comm=');
+        if (defined $ps && length $ps) {
+            covered('ps');
+            for (split /\n/,$ps) {findit('RUNNING') if m{/Claude(?:-3p)?\.app/Contents/}i;}
+        } else {issue('process');}
+    }
+}
+
+
+# SQLite en lecture seule et en mode immutable. Ne crée ni -wal ni -shm.
+# On ignore explicitement le WAL et on signale son éventuelle présence.
+sub dbscan {
+    my ($p,$schema)=@_;
+    return if $visited{"db:$p"}++ || kind($p) ne 'f';
+    my %tables=(chrome=>['urls','url'],safari=>['history_items','url'],
+                firefox=>['moz_places','url'],apple=>['cfurl_cache_response','request_key']);
+    my ($table,$col)=@{$tables{$schema}};
+    my @before=stat($p);
+    return issue('access') unless @before;
+    if (kind("$p-wal") eq 'f' && -s "$p-wal") {issue('wal');}
+    if (kind("$p-journal") eq 'f' && -s "$p-journal") {
+        my $f=reader("$p-journal");my $header;
+        if ($f && read($f,$header,8) && $header ne ("\0"x8)) {issue('wal');}
+    }
+    my $uri=$p; $uri=~s/([^a-zA-Z0-9._~\/-])/sprintf('%%%02X',ord($1))/ge;
+    my @sum;
+    for my $h ($host,'claude.ai') {
+        my @tests;
+        for my $address ("https://$h","http://$h","https://$h:443","http://$h:80") {
+            push @tests,"lower($col) = '$address'",map {"lower($col) GLOB '$address$_'"} ('/*','[?]*','#*');
+        }
+        push @sum,'count(CASE WHEN '.join(' OR ',@tests).' THEN 1 END)';
+    }
+    my $sql='PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA temp_store=MEMORY; SELECT '.join(',',@sum)." FROM $table WHERE instr(lower($col),'$host')>0 OR instr(lower($col),'claude.ai')>0;";
+    my $out=tool('/usr/bin/sqlite3','-batch','-init','/dev/null','-readonly',"file:$uri?mode=ro&immutable=1",$sql);
+    my @after=stat($p);
+    return issue('changing') if !@after || grep {$before[$_]!=$after[$_]} (1,7,9,10);
+    return issue('sqlite') unless defined $out && $out=~/\A(\d+)\|(\d+)\s*\z/;
+    my ($n,$site)=($1,$2);
+    findit($schema eq 'apple'?'WEB_APPLE':'WEB_HISTORY',$n);
+    findit('SITE',$site) unless $schema eq 'apple';
+    covered('databases');
+}
+sub read_at {
+    my ($f,$pos,$len)=@_;
+    return if $pos<0 || $len<0 || $len>2*$MiB;
+    return unless seek($f,$pos,0);
+    my $n=read($f,my $buf,$len);
+    return unless defined $n && $n==$len;
+    return $buf;
+}
+# Chromium Simple Cache v5. La clé se termine par l'URL de la ressource.
+# On ne confond jamais le site de contexte ou le texte d'une page avec sa cible.
+sub chrome_item {
+    my ($p)=@_;
+    my $f=reader($p) or return;
+    my $sz=-s $f;
+    my $h=read_at($f,0,24);
+    return issue('format') unless defined($h) && substr($h,0,8) eq $magic;
+    my ($v,$n)=unpack('x8 V V',$h);
+    return issue('format') unless $v==5 && $n>0 && $n<=$sz-24;
+    return issue('size') if $n>2*$MiB;
+    my $key=read_at($f,24,$n);
+    return issue('changing') unless defined $key;
+    covered('cache_keys');
+    return unless index(lc($key),$host)>=0;
+    my ($url)=$key=~m{(?:\A(?:[0-9]+/[0-9]+/)?|[ \t])(https?://[^\s\0]+)\z}i;
+    return unless defined $url && $url =~ $origin;
+    findit('WEB_KEY');
+    if ($key=~m{(?:_dk_|\s)https?://claude\.ai(?::\d+)?/?\s}i) {findit('WEB_PARTITION');}
+    my $eof=read_at($f,$sz-24,24);
+    return issue('format') unless defined $eof && substr($eof,0,8) eq $endmagic;
+    my ($flags,$s0)=unpack('x8 V x4 V',$eof);
+    my $pos=$sz-24-(($flags&2)?32:0)-$s0;
+    return issue('format') if !$s0 || $pos<24+$n+24;
+    my $e1=read_at($f,$pos-24,8);
+    return issue('format') unless defined($e1) && $e1 eq $endmagic;
+    my $meta=read_at($f,$pos,$s0);
+    return issue('format') unless defined $meta;
+    my ($status)=$meta =~ m{HTTP/[0-9.]+[ \t]+([0-9]{3})(?:\s|\0)}i;
+    return issue('format') unless defined $status;
+    return unless $status>=200 && $status<300;
+    findit('WEB_RESPONSE');
+    my @st=stat($f);
+    if (@st) {
+        my $day=strftime('%Y-%m-%d',localtime($st[9]));
+        my $range=$R->{cache_days}{$src}||={first=>$day,last=>$day};
+        $range->{first}=$day if $day lt $range->{first};
+        $range->{last}=$day if $day gt $range->{last};
+    }
+    return if $pos-24-(24+$n)<10 || $meta !~ m{(?:^|[\0\n])Content-Type:\s*image/gif(?:\s|\x00|;|\z)}i;
+    my $gif=read_at($f,24+$n,10);
+    findit('WEB_PIXEL') if defined $gif && $gif =~ /\AGIF8[79]a\x01\x00\x01\x00\z/;
+}
+sub firefox_item {
+    my ($p)=@_;my $f=reader($p) or return;
+    my $sz=-s $f;my $tail=read_at($f,$sz-4,4);
+    return issue('format') unless defined $tail;
+    my $pos=unpack('N',$tail);
+    return issue('format') if $pos>$sz-4;
+    my $data=read_at($f,$pos,$sz-$pos-4);
+    return issue('size') unless defined $data;
+    covered('firefox');
+    # Ne retenir que la première URL de clé, jamais une URL dans sa requête.
+    my ($uri)=$data=~m{(?:\A|[\x00,:])(https?://[^\x00\s]+)\x00}i;
+    return unless defined $uri && $uri =~ $origin;
+    my $before=substr($data,0,index($data,$uri));
+    findit('WEB_FIREFOX') unless $before =~ /(?:response-head|request-method)\x00/i;
+}
+sub cache_dir {
+    my ($dir,$ff)=@_;
+    return if $visited{"cache:$dir"}++ || kind($dir) ne 'd';
+    covered('cache_dirs');my $count=0;
+    for my $n (names($dir)) {
+        next unless $ff ? $n=~/^[0-9a-f]{40}\z/i : $n=~/^[a-f0-9]{16}_0\z/i;
+        if (++$count>400000) {issue('limit');last;}
+        $ff ? firefox_item("$dir/$n") : chrome_item("$dir/$n");
+    }
+}
+sub network_state {
+    my ($p)=@_;
+    return if $visited{"net:$p"}++ || kind($p) ne 'f';
+    # Atlas réemploie le même préfixe pour des fichiers sans rapport.
+    # Arrêter la lecture dès l'en-tête si ce n'est pas le dictionnaire réseau.
+    if ($p=~m{/\.com\.openai\.atlas\.web\.\w+\z}) {
+        my $f=reader($p) or return;
+        my $bytes=read($f,my $prefix,128);
+        return issue('access') unless defined $bytes;
+        return unless $prefix=~/\A\s*\{\s*"(?:net|http_server_properties)"\s*:\s*\{/;
+    }
+    my $s=small($p,16*$MiB);return unless defined $s;
+    my $j=eval {JSON::PP->new->utf8->max_depth(64)->decode($s)};
+    my $match=0;
+    if (ref($j) eq 'HASH') {
+        covered('states');
+        my $net=$j->{net}||$j;
+        my $props=ref($net) eq 'HASH'?$net->{http_server_properties}:undef;
+        my $servers=ref($props) eq 'HASH'?$props->{servers}:undef;
+        if (ref($servers) eq 'ARRAY') {
+            for my $v (@$servers) {
+                next unless ref($v) eq 'HASH' && defined $v->{server} && !ref($v->{server});
+                $match++ if $v->{server}=~$origin;
+            }
+        } elsif (defined $servers) {issue('format');}
+    } else {issue('format');}
+    if ($match) {findit('WEB_STATE',$match);return;}
+    $s=~s/\\u002[eE]/./g;
+    $s=~s/\x00//g;
+    findit('WEB_TEXT') if $s=~/(?<![a-z0-9._-])s-cdn\.anthropic\.com(?![a-z0-9._-])/i;
+}
+sub bridge {
+    my ($dir)=@_;return if $visited{"bridge:$dir"}++;
+    for my $f (names($dir)) {
+        next unless $f=~/\.json\z/i;
+        my $buf=small("$dir/$f",$MiB);next unless defined $buf;
+        covered('bridges');
+        my $item=eval {JSON::PP->new->utf8->decode($buf)};
+        my $path=ref($item) eq 'HASH' ? ($item->{path}||''):'';
+        # Ne jamais assimiler la passerelle Claude Code à celle du bureau.
+        if (!ref($path) && $path=~m{/Claude(?:-3p)?\.app/Contents/}i) {findit('BRIDGE');}
+        elsif ($f eq 'com.anthropic.claude_browser_extension.json' && !$path) {issue('format');}
+    }
+}
+sub chrome_profile {
+    my ($p)=@_;return if $visited{"profile:$p"}++ || kind($p) ne 'd';
+    $R->{browsers}{$src}=1 if grep {kind("$p/$_")} ('History','Cache','Cache_Data','Network Persistent State','Extensions');
+    dbscan("$p/History",'chrome');
+    network_state("$p/Network Persistent State");
+    network_state("$p/Network/Network Persistent State");
+    if ($src eq 'Atlas') {
+        for my $tmp (names($p)) {
+            network_state("$p/$tmp") if $tmp=~/\A\.com\.openai\.atlas\.web\.\w+\z/;
+        }
+    }
+    findit('EXT') if kind("$p/Extensions/fcoeoabgfenejglbffodgkkbkcdhcgfn") eq 'd';
+    for my $d ('Cache','Cache/Cache_Data','Cache_Data','Network/Cache/Cache_Data') {
+        cache_dir("$p/$d",0);
+    }
+}
+sub browser_roots {
+    my $a="$lib/Application Support";my $c="$lib/Caches";
+    my @roots=(
+        ['Chrome','Google/Chrome'],['Chrome Beta','Google/Chrome Beta'],
+        ['Chrome Canary','Google/Chrome Canary'],['Chromium','Chromium'],
+        ['Brave','BraveSoftware/Brave-Browser'],['Edge','Microsoft Edge'],
+        ['Edge Dev','Microsoft Edge Dev'],['Vivaldi','Vivaldi'],
+        ['Arc','Arc/User Data'],['Arc','Arc'],['Dia','Dia/User Data'],['Dia','Dia'],
+        ['Opera','com.operasoftware.Opera'],['Opera GX','com.operasoftware.OperaGX'],
+        ['Atlas','com.openai.atlas/browser-data/host'],['Atlas','OpenAI/ChatGPT Atlas'],
+        ['Claude Desktop','Claude'],['Claude Desktop','Claude-3p'],['Claude Desktop','Claude Nest'],
+        ['Claude Desktop','com.anthropic.claudefordesktop'],
+    );
+    for my $entry (@roots) {
+        local $src=$entry->[0];my $sub=$entry->[1];
+        for my $parent ($a,$c) {
+            my $r="$parent/$sub";
+            next unless kind($r) eq 'd';
+            bridge("$r/NativeMessagingHosts") if $parent eq $a;
+            chrome_profile($r);
+            for my $n (names($r)) {
+                next unless $n=~/\A(?:Default|Profile \d+|Guest Profile|System Profile|[a-f0-9-]{32,40})\z/i
+                    || ($src eq 'Atlas' && $sub=~/host$/ && $n!~/^\./);
+                chrome_profile("$r/$n");
+            }
+        }
+        if ($src ne 'Claude Desktop') {
+            bridge("$root/Library/$sub/NativeMessagingHosts");
+            bridge("$root/Library/Application Support/$sub/NativeMessagingHosts");
+        }
+    }
+    {
+        local $src='Firefox';
+        for my $dir ("$a/Mozilla/NativeMessagingHosts","$root/Library/Application Support/Mozilla/NativeMessagingHosts") {bridge($dir);}
+        for my $base ("$a/Firefox/Profiles","$c/Firefox/Profiles") {
+            for my $n (names($base)) {
+                my $p="$base/$n";next unless kind($p) eq 'd';
+                $R->{browsers}{$src}=1;
+                dbscan("$p/places.sqlite",'firefox');cache_dir("$p/cache2/entries",1);
+            }
+        }
+    }
+    {
+        local $src='Safari';
+        for my $base ($lib,"$lib/Containers/com.apple.Safari/Data/Library") {
+            my $d="$base/Safari";
+            if (kind($d) eq 'd') {
+                $R->{browsers}{$src}=1;
+                dbscan("$d/History.db",'safari');
+                for my $n (names("$d/Profiles")) {dbscan("$d/Profiles/$n/History.db",'safari');}
+            }
+            for my $n ('Caches/com.apple.Safari/Cache.db','HTTPStorages/com.apple.Safari/Cache.db') {
+                dbscan("$base/$n",'apple');
+            }
+        }
+    }
+}
+sub audit {
+    my ($usr,$base,$test)=@_;
+    local ($home,$root,$lib,$fake,$src)=($usr,$base,"$usr/Library",$test,'macOS');
+    local (%dirs,%visited);
+    local $R={version=>VERSION_DIAG,findings=>{},warnings=>{},coverage=>{},cache_days=>{},browsers=>{},versions=>[]};
+    progress(msg('1/3  Claude Desktop, logs and startup items','1/3  Claude Desktop, journaux et démarrage'));
+    desktop();
+    progress(msg('2/3  Browsers, caches and relevant history entries','2/3  Navigateurs, caches et historique ciblé'));
+    browser_roots();
+    progress(msg('3/3  Local hosts file entries','3/3  Règles locales du fichier hosts'));
+    classify_hosts();
+    $R->{partial}=keys(%{$R->{warnings}})?1:0;
+    return $R;
+}
+
+
+sub finding_line {
+    my ($label,$counts)=@_;
+    my @counts=map {source_name($_)." × $counts->{$_}"} sort keys %$counts;
+    return '  • '.msg(@$label).' ('.join(', ',@counts).')';
+}
+sub result_lines {
+    my ($r,@codes)=@_;
+    return map {finding_line($labels{$_},$r->{findings}{$_})}
+           grep {total($r,$_)} @codes;
+}
+sub interpretation {
+    my ($r)=@_;
+    my $has=sub { for (@_) {return 1 if total($r,$_)} return 0; };
+    my $uf=$has->('UF_WORKER') ?
+        msg('A local log mentions a process starting. It does not describe what the process did.',
+            'Un journal local mentionne le démarrage d’un processus. Cette mention ne précise pas son activité.') :
+        $has->('UF_BIN','UF_INIT','UF_2','UF_3') ?
+        msg('A matching filename alone cannot tell you whether a program ran.',
+            'Le nom d’un fichier ne permet pas de savoir si un programme a été exécuté.') :
+        $has->('UF_OTHER') ?
+        msg('Similar filename found. Its identity is unconfirmed.',
+            'Nom voisin repéré. Identification à confirmer.') :
+        msg('No markers found in the locations checked.',
+            'Aucun marqueur trouvé dans les emplacements examinés.');
+    my $web=$has->('WEB_RESPONSE') ?
+        msg('Cached HTTP response. This does not establish a link to Umber Finch.',
+            'Réponse HTTP en cache. Aucun lien avec Umber Finch n’est établi.') :
+        $has->('WEB_KEY','WEB_APPLE','WEB_FIREFOX') ?
+        msg('Cached address. No cached HTTP 2xx response confirmed.',
+            'Adresse en cache. Aucune réponse HTTP 2xx en cache confirmée.') :
+        $has->('WEB_STATE') ?
+        msg('Host found in network properties. Request details are unknown.',
+            'Trace dans les propriétés réseau. Requête non reconstituée.') :
+        $has->('WEB_HISTORY','WEB_TEXT','WEB_LOG') ?
+        msg('Mention or saved URL. A connection is unconfirmed.',
+            'Mention ou adresse enregistrée. Connexion non démontrée.') :
+        msg('No domain traces found in the sources checked.',
+            'Aucune trace du domaine dans les sources examinées.');
+    my $redir=$has->('HOSTS_OTHER') ?
+        msg('Another address is listed for this domain in hosts.',
+            'Une autre adresse figure dans hosts pour ce domaine.') :
+        !$r->{coverage}{hosts} ?
+        msg('The hosts file could not be checked.','Contrôle du fichier hosts indisponible.') :
+        $has->('HOSTS_V4') && $has->('HOSTS_V6') ?
+        msg('Local IPv4 and IPv6 redirections found.','Redirections locales IPv4 et IPv6 présentes.') :
+        $has->('HOSTS_V4','HOSTS_V6') ?
+        msg('Local redirection for one address family only.',
+            'Redirection locale sur une seule famille d’adresses.') :
+        msg('No local redirection for this domain in hosts.',
+            'Aucune redirection locale du domaine dans hosts.');
+    return ($uf,$web,$redir);
+}
+sub report {
+    my ($r)=@_;
+    my ($uf,$web,$redir)=interpretation($r);
+    my $date=$r->{date}||strftime('%Y-%m-%d',localtime);
+    my @text=(
+        "JMC Privacy Inspector    |    $date    |    v$r->{version}",
+        msg('Current user • Read-only scan • No data sent by this script',
+            'Session courante • Lecture seule • Aucune transmission par le script'),
+        $r->{partial} ?
+            msg('Partial scan. See the limitations at the end of this report.',
+                'Contrôle partiel. Voir les limites en fin de rapport.') :
+            msg('Scan complete within the stated scope.','Parcours terminé dans le périmètre prévu.'),
+        '', '1   UMBER FINCH', $uf,
+        result_lines($r,qw(UF_BIN UF_INIT UF_2 UF_WORKER UF_3 UF_OTHER)),
+    );
+    if (grep {total($r,$_)} qw(UF_2 UF_WORKER UF_3)) {
+        push @text,msg('These records do not establish that any data was sent.',
+                       'Ces traces ne permettent pas de conclure à un envoi de données.'),
+                   msg('If you need help interpreting them, keep the files and ask your IT team.',
+                       'En cas de doute, conservez les fichiers et demandez conseil à votre service informatique.');
+    }
+    push @text,'',msg("2   DOMAIN $host","2   DOMAINE $host"), $web,
+        result_lines($r,qw(WEB_KEY WEB_PARTITION WEB_RESPONSE WEB_PIXEL WEB_FIREFOX WEB_APPLE WEB_STATE WEB_HISTORY WEB_LOG WEB_TEXT));
+    for my $browser (sort keys %{$r->{cache_days}}) {
+        my $dates=$r->{cache_days}{$browser};
+        push @text,"  • $browser".msg(' • HTTP cache modified ', ' • Cache HTTP modifié le ').
+                   $dates->{first}.($dates->{first} eq $dates->{last}?'':msg(' through ',' et jusqu’au ').$dates->{last});
+    }
+    if (total($r,'WEB_PIXEL')) {
+        push @text,msg('The image dimensions do not reveal why it was loaded.',
+                       'Les dimensions de l’image ne renseignent pas sur la raison de son chargement.');
+    }
+    push @text,'',msg('3   APPLICATION AND CONTEXT','3   APPLICATION ET CONTEXTE');
+    my @context=result_lines($r,qw(APP APP_NAME UPDATE RUNNING DATA LAUNCH BRIDGE EXT SITE));
+    push @text, @context ? @context : msg('No related items in the locations checked.',
+                                          'Aucun élément associé dans les emplacements examinés.');
+    push @text,msg('  • Detected versions (including cached copies)   ','  • Versions relevées (copies en cache incluses)   ').join(', ',@{$r->{versions}}) if @{$r->{versions}};
+    push @text,msg('A visit to claude.ai alone does not establish a request to the subdomain.',
+                   'Une visite de claude.ai ne suffit pas à établir un appel au sous-domaine.') if total($r,'SITE');
+    push @text,msg('Finding Claude Desktop does not establish when or whether it was used.',
+                   'La présence de Claude Desktop ne suffit pas à établir son utilisation.') if total($r,'APP');
+    push @text,'',msg('4   LOCAL CONFIGURATION','4   CONFIGURATION LOCALE'), $redir,
+        msg('No network connection was attempted.',
+            'Aucune connexion réseau n’a été tentée.'),
+        '',msg('5   SCOPE AND LIMITATIONS','5   PORTÉE ET LIMITES');
+    my $c=$r->{coverage};
+    push @text,sprintf(msg('Chromium cache keys %d • SQLite databases %d • Network state files %d',
+                           'Clés Chromium %d • Bases SQLite %d • Fichiers d’état réseau %d'),
+                       $c->{cache_keys}||0,$c->{databases}||0,$c->{states}||0),
+               sprintf(msg('Firefox cache entries %d • Claude logs %d',
+                           'Entrées Firefox %d • Journaux de Claude %d'),
+                       $c->{firefox}||0,$c->{log}||0);
+    push @text,sprintf(msg('Startup files %d • Browser messaging files %d',
+                           'Fichiers de démarrage %d • Fichiers de liaison %d'),
+                       $c->{launch}||0,$c->{bridges}||0);
+    my @seen=sort keys %{$r->{browsers}};
+    push @text, @seen ? msg('Folders found • ','Dossiers repérés • ').join(', ',@seen).'.' :
+        msg('No supported browser folders found.','Aucun dossier de navigateur compatible repéré.');
+    push @text,msg('A folder alone does not confirm that an app is installed.',
+                   'Un dossier ne suffit pas à confirmer que l’application est installée.') if @seen;
+    push @text,msg('Limits encountered','Limites rencontrées') if keys %{$r->{warnings}};
+    for my $reason (sort keys %{$r->{warnings}}) {
+        push @text,finding_line($reasons{$reason},$r->{warnings}{$reason});
+    }
+    push @text,'',msg('This scan does not read application code or the contents of the Umber Finch files.',
+                       'Ce diagnostic ne lit ni le code des applications ni le contenu des fichiers Umber Finch.'),
+               msg('A negative result cannot rule out past activity.',
+                   'Un résultat négatif ne permet pas d’exclure une activité ancienne.'),
+               msg('Other accounts, cleared caches and custom locations can leave gaps.',
+                   'D’autres sessions, caches purgés ou emplacements non couverts restent possibles.'),
+               msg('This check cannot determine whether any documents were transmitted.',
+                   'Ce diagnostic ne détermine pas si des documents ont été transmis.');
+    return join("\n",@text)."\n";
+}
+sub save_report {
+    my ($dir,$text)=@_;
+    my $name=strftime('JMC-Privacy-Inspector-%Y%m%d-%H%M%S.txt',localtime);
+    return unless "$dir/$name" =~ /\A(\/[^\0\r\n]+)\z/;
+    my $dest=$1;
+    sysopen(my $out,$dest,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600) or return;
+    binmode $out,':encoding(UTF-8)';
+    return unless print {$out} $text;
+    return unless close $out;
+    return $name;
+}
+sub write_report {
+    my ($dir,$text)=@_;
+    my $name=save_report($dir,$text);
+    return fail(msg('Could not write the report. Check your home folder or try again later.',
+                    'Écriture impossible. Vérifiez le dossier personnel ou réessayez plus tard.')) unless $name;
+    print STDERR msg("\nReport saved to ~/$name\nFinder > Go > Home  (⇧⌘H)\n",
+                     "\nRapport enregistré dans ~/$name\nFinder > Aller > Départ  (⇧⌘H)\n");
+    return 0;
+}
+
+# Text only, with no callbacks or external files.
+sub guide_en {
+    return split /^---\n/m, <<'END_GUIDE';
+
+OPTIONAL GUIDE • Read only
+Selecting a topic only displays information. If you suspect an incident,
+leave everything in place and consult a trusted specialist or your IT team.
+
+  [1] Keep Claude Desktop and check the version
+  [2] Browser data
+  [3] Permissions, login items and extensions
+  [4] Understanding web records
+  [5] If you have already decided to stop using Claude Desktop
+
+  [Return] Back to the main menu
+---
+1   KEEP CLAUDE DESKTOP
+You can keep the app. Detected versions may include cached updates.
+An update may close the app and change how some features work.
+If you plan to update, save your work and check connector compatibility.
+On a managed Mac, check with your IT team first.
+---
+2   BROWSER DATA • THREE SEPARATE DECISIONS
+• Cookies and site data. You may be signed out or lose preferences and
+  local drafts. Check the site and profile. Safari may affect other apps.
+• History. Entries can also disappear from other synced devices.
+  This may be irreversible.
+• Cache. Clearing it can affect all sites in the profile and trigger new
+  downloads. Cancel if the scope is wider than you intended.
+These changes do not erase data already received by a service.
+---
+3   PERMISSIONS, LOGIN ITEMS AND EXTENSIONS
+You can review settings without changing them. Restricting permissions
+may prevent screen sharing or file access. Disabling an extension or a
+login item can interrupt an integration. Record the original setting so
+you can restore it. Leave managed settings and VS Code extensions alone.
+---
+4   UNDERSTANDING WEB RECORDS
+A history entry records an address. A browser cache can also contain a
+response. A cache file’s modification date can differ from the request date.
+The dimensions of a 1 × 1 pixel GIF do not reveal why it was loaded.
+These records alone do not identify which app initiated the request
+or establish any link to Umber Finch.
+---
+5   ONLY IF YOU HAVE ALREADY DECIDED TO STOP USING CLAUDE DESKTOP
+The app’s presence alone does not justify removing it. You can keep it
+and read topic 1. This tool will not uninstall anything.
+
+Uninstalling this copy affects everyone using it. Local connectors may
+stop working. Unsaved work could be lost. The online account remains.
+Deleting local data is a separate decision. Without a verified backup,
+projects and settings could be permanently lost.
+If unsure, leave everything in place and consult a trusted specialist.
+END_GUIDE
+}
+sub guide_fr {
+    return split /^---\n/m, <<'END_GUIDE';
+
+GUIDE FACULTATIF • Lecture seule
+Choisir un sujet affiche uniquement ses conséquences. En cas d’incident
+suspecté, gardez les éléments en place et demandez un avis spécialisé.
+
+  [1] Conserver Claude Desktop et vérifier sa version
+  [2] Données du navigateur
+  [3] Autorisations, démarrage et extensions
+  [4] Comprendre les traces web
+  [5] Fin d’utilisation de Claude Desktop déjà décidée
+
+  [Entrée] Retour au menu principal
+---
+1   CONSERVER CLAUDE DESKTOP
+Vous pouvez conserver l’application. Les versions relevées peuvent inclure
+des copies en cache. Une mise à jour peut fermer l’application et modifier
+certaines fonctions. Avant de la lancer, enregistrez votre travail et
+vérifiez vos connecteurs. Sur un Mac géré, consultez votre service
+informatique au préalable.
+---
+2   DONNÉES DU NAVIGATEUR • TROIS DÉCISIONS INDÉPENDANTES
+• Cookies et données du site. Risque de déconnexion et de perte de
+  préférences ou de brouillons locaux. Vérifiez le site et le profil.
+  Avec Safari, d’autres applications peuvent aussi être touchées.
+• Historique. Les visites effacées peuvent disparaître aussi des autres
+  appareils synchronisés, sans possibilité de récupération.
+• Cache. Le vider peut toucher tous les sites du profil et entraîner de
+  nouveaux téléchargements. Si le périmètre est trop large, abstenez-vous.
+Aucune de ces actions ne supprime les données déjà reçues par un service.
+---
+3   AUTORISATIONS, DÉMARRAGE ET EXTENSIONS
+Vous pouvez consulter les réglages sans les modifier. Restreindre un droit
+peut empêcher le partage d’écran ou l’accès aux fichiers. Désactiver une
+extension ou un démarrage automatique peut interrompre une intégration.
+Notez le réglage initial pour pouvoir le rétablir. Laissez les éléments
+gérés et les extensions de VS Code inchangés.
+---
+4   COMPRENDRE LES TRACES WEB
+L’historique conserve une adresse. Le cache du navigateur peut aussi
+contenir une réponse. La date de modification du fichier de cache peut
+différer de celle de la requête. Les dimensions d’un GIF de 1 × 1 pixel
+ne précisent pas la raison de son chargement. Ces traces seules ne permettent
+ni d’identifier l’application à l’origine de la requête ni d’établir
+un lien avec Umber Finch.
+---
+5   SI LA FIN D’UTILISATION DE CLAUDE DESKTOP EST DÉJÀ DÉCIDÉE
+La présence de l’application ne justifie pas à elle seule son retrait.
+Vous pouvez la conserver et consulter la fiche 1. Rien ne sera désinstallé.
+
+Une désinstallation rend cette copie indisponible pour toutes les personnes
+qui l’utilisent. Des connecteurs locaux peuvent cesser de fonctionner.
+Un travail non enregistré risque d’être perdu. Le compte en ligne est conservé.
+Supprimer les données locales est une décision distincte. Sans sauvegarde
+vérifiée, projets et réglages peuvent être perdus définitivement.
+En cas de doute, laissez tout en place et demandez un avis spécialisé.
+END_GUIDE
+}
+sub unknown_choice {
+    print STDERR msg("\nUnknown choice. No action taken.\n",
+                     "\nChoix non reconnu. Aucune action lancée.\n");
+}
+sub guide_menu {
+    my @cards=$lang eq 'fr' ? guide_fr() : guide_en();
+    print STDERR $cards[0];
+    while (1) {
+        print STDERR msg('Read a topic [1–5], or press Return to go back > ',
+                         'Fiche à lire [1–5], ou Entrée pour revenir > ');
+        my $choice=<STDIN>;
+        return if !defined $choice || $choice =~ /\A\s*\z/;
+        if ($choice =~ /\A\s*([1-5])\s*\z/) {
+            my $n=$1;
+            print STDERR "\n$cards[$n]\n",
+                         msg("Optional details in docs/guide.en.md, section $n.\n",
+                             "Détails facultatifs dans docs/guide.fr.md, rubrique $n.\n");
+        } else { unknown_choice(); }
+    }
+}
+sub interactive_menu {
+    my ($dir,$text)=@_;
+    my $saved=0;
+    while (1) {
+        print STDERR msg("\nSCAN COMPLETE • This tool deletes nothing\n",
+                         "\nDIAGNOSTIC TERMINÉ • Cet outil ne supprime rien\n");
+        if ($saved) {
+            print STDERR msg("  [Return] Quit. Your saved report stays in your home folder.\n",
+                             "  [Entrée] Quitter. Le rapport reste dans votre dossier personnel.\n");
+        } else {
+            print STDERR msg("  [Return] Quit without making changes (default)\n".
+                             "  [R] Save a local report in your home folder. Nothing is sent.\n".
+                             "      The report may include dates, versions and browser names.\n",
+                             "  [Entrée] Quitter sans rien changer (choix par défaut)\n".
+                             "  [R] Créer uniquement un rapport dans votre dossier personnel, sans envoi\n".
+                             "      Il contient notamment des dates, versions et noms de navigateurs.\n");
+        }
+        print STDERR msg("  [G] Read the optional guide to the results and your choices\nYour choice, then Return > ",
+                         "  [G] Consulter le guide facultatif pour comprendre les résultats et vos options\nVotre choix, puis Entrée > ");
+        my $answer=<STDIN>;
+        return 0 if !defined $answer || $answer=~/\A\s*\z/;
+        if ($answer=~/\A\s*[gG]\s*\z/) {
+            guide_menu();
+        } elsif (!$saved && $answer=~/\A\s*[rR]\s*\z/) {
+            my $status=write_report($dir,$text);
+            return $status if $status;
+            $saved=1;
+        } else { unknown_choice(); }
+    }
+}
+
+sub usage {
+    my $header='JMC-Privacy-Inspector.command   |   macOS   |   '.VERSION_DIAG."\n\n";
+    if ($lang eq 'fr') {
+        return $header.<<'HELP';
+Utilisation   ./JMC-Privacy-Inspector.command [--lang fr|en|auto] [mode]
+
+  Double-clic              Diagnostic local avec menu facultatif
+  --texte    --text        Rapport à l’écran, sans pause
+  --rapport  --report      Rapport à l’écran et fichier privé dans ~/
+  --json                   Résultats agrégés sur la sortie standard
+  --aide     --help        Afficher cette aide sans diagnostic
+
+Lancez le diagnostic depuis votre session, sans sudo. En mode interactif,
+Entrée quitte sans rien changer. R enregistre le rapport. G affiche un
+guide facultatif en lecture seule. Aucun choix ne lance de nettoyage.
+HELP
+    }
+    return $header.<<'HELP';
+Usage   ./JMC-Privacy-Inspector.command [--lang en|fr|auto] [mode]
+
+  Double-click             Local scan with optional menu
+  --text    --texte        Show the report without pausing
+  --report  --rapport      Show the report and save a private copy in ~/
+  --json                   Write aggregate results to standard output
+  --help    --aide         Show this help without running a scan
+
+Run from your own account, without sudo. In interactive mode, Return quits
+without changes. R saves the report. G displays an optional read-only guide.
+No option runs a cleanup.
+HELP
+}
+sub main {
+    binmode STDOUT,':encoding(UTF-8)';
+    binmode STDERR,':encoding(UTF-8)';
+    my %modes=('--text'=>'text','--texte'=>'text','--report'=>'report','--rapport'=>'report',
+               '--json'=>'json','--help'=>'help','--aide'=>'help','-h'=>'help');
+    my ($mode,$requested,$bad)=('',undef,0);
+    my @args=@ARGV;
+    while (@args) {
+        my $a=shift @args;
+        if ($a eq '--lang' || $a=~/\A--lang=(.*)\z/) {
+            my $value=$a eq '--lang' ? shift @args : $1;
+            if (defined $requested || !defined $value || $value!~/\A(?:en|fr|auto)\z/) {
+                $bad=1;
+                last;
+            }
+            $requested=$value;
+        } elsif (!$mode && exists $modes{$a}) {
+            $mode=$modes{$a};
+        } else { $bad=1; }
+    }
+    $lang=language($requested//'auto');
+    if ($bad) { print STDERR usage(); return 64; }
+    if ($mode eq 'help') { print usage(); return 0; }
+    return fail(msg('This tool requires macOS.','Cet outil est destiné à macOS.')) unless $^O eq 'darwin';
+    return fail(msg('Run from your own account, without sudo.',
+                    'Exécutez le diagnostic depuis votre session, sans sudo.')) if $>==0 || $< != $>;
+    my $dir=(getpwuid($<))[7];
+    return fail(msg('Could not verify the current home folder.',
+                    'Impossible de vérifier le dossier de la session.'))
+        unless defined $dir && $dir=~m{\A/[^\r\n\0]+\z} && -d $dir && -d "$dir/Library" && (stat($dir))[4]==$<;
+    local $interactive=($mode eq '' && -t STDIN && -t STDOUT);
+    if ($interactive) {
+        print STDERR msg("\nJMC Privacy Inspector\nRead-only scan. Nothing is sent. This may take a few minutes.\n\n",
+                         "\nJMC Privacy Inspector\nLecture seule. Aucun envoi. Comptez quelques instants.\n\n");
+    }
+    my $r=audit($dir,'',0);
+    $r->{date}=strftime('%Y-%m-%d',localtime);
+    if ($mode eq 'json') {
+        print JSON::PP->new->canonical->pretty->encode($r);
+        return 0;
+    }
+    my $txt=report($r);
+    print $txt;
+    return interactive_menu($dir,$txt) if $interactive;
+    return write_report($dir,$txt) if $mode eq 'report';
+    return 0;
+}
+sub fail {print STDERR "$_[0]\n";return 1;}
+unless (caller) {
+    $|=1;
+    my $status=eval {main()};
+    if ($@) {
+        print STDERR msg("Scan interrupted. Do not rely on partial output.\n",
+                         "Analyse interrompue. Résultat inexploitable.\n");
+        exit 1;
+    }
+    exit $status;
+}
+1;

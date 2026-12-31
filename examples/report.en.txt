@@ -1,0 +1,41 @@
+SYNTHETIC EXAMPLE • No Mac was scanned
+
+JMC Privacy Inspector    |    2026-12-30    |    v1.3.0
+Current user • Read-only scan • No data sent by this script
+Partial scan. See the limitations at the end of this report.
+
+1   UMBER FINCH
+A matching filename alone cannot tell you whether a program ran.
+  • File named umber-finch.json (Claude Desktop × 1)
+
+2   DOMAIN s-cdn.anthropic.com
+Cached HTTP response. This does not establish a link to Umber Finch.
+  • Cache key targeting this host (Chrome × 1)
+  • Keys with claude.ai in the site context (Chrome × 1)
+  • Cached HTTP 2xx response in Chromium (Chrome × 1)
+  • Of those, GIF headers indicating a 1 × 1 pixel image (Chrome × 1)
+  • Chrome • HTTP cache modified 2026-12-27
+The image dimensions do not reveal why it was loaded.
+
+3   APPLICATION AND CONTEXT
+  • Claude Desktop folders or preferences (Claude Desktop × 1)
+  • claude.ai in history, counted separately from the subdomain (Chrome × 1)
+A visit to claude.ai alone does not establish a request to the subdomain.
+
+4   LOCAL CONFIGURATION
+No local redirection for this domain in hosts.
+No network connection was attempted.
+
+5   SCOPE AND LIMITATIONS
+Chromium cache keys 120 • SQLite databases 1 • Network state files 0
+Firefox cache entries 0 • Claude logs 2
+Startup files 3 • Browser messaging files 0
+Folders found • Chrome.
+A folder alone does not confirm that an app is installed.
+Limits encountered
+  • Access denied or read failed (Safari × 1)
+
+This scan does not read application code or the contents of the Umber Finch files.
+A negative result cannot rule out past activity.
+Other accounts, cleared caches and custom locations can leave gaps.
+This check cannot determine whether any documents were transmitted.

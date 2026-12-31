@@ -1,0 +1,112 @@
+# JMC Privacy Inspector · Optional guide
+
+**Version 1.3.0** *for macOS* · [Overview](../README.md) · [Technical reference](technical.en.md) · [Guide en français](guide.fr.md)
+
+**You can keep Claude Desktop and leave your settings unchanged.** This guide explains the five topics in menu **G**. Each topic is optional. Reading it makes no changes. The inspector does not install updates, clear data or remove applications.
+
+If you need to preserve the current state of the Mac for review, leave the app, logs, caches and files in place. Keep your report private. Consult your IT team before changing a managed Mac.
+
+## 1. Keep Claude Desktop and check its version
+
+**For updates, use the [official Claude Desktop download page](https://claude.ai/download)** or the version provided by your IT team. If the app is already open, you can check **Claude → About Claude**. The report may also list versions from cached updates or copies whose identity could not be verified.
+
+Before an update, save your work and back up your projects and local connector settings (MCP). An update may close the app or change how features work. Returning to an earlier version may be difficult. Afterward, check the features and connectors you use.
+
+In December 2026, [Anthropic announced the end of a fraud-prevention test](https://support.claude.com/en/articles/19289096-removing-a-fraud-prevention-test-from-claude) and identified the following releases for removal of the test code.
+
+| Channel | Release listed in the announcement |
+| --- | --- |
+| stable | 20.3155.2 |
+| latest | 20.9373.0 |
+| staggered | 19.39161.8 |
+
+These are historical reference points. Compare versions within the same channel. A version number or a local file name does not establish that the test ran on this Mac.
+
+## 2. Browser data
+
+You can retain the history, site data and cache. If you are considering clearing any of them, weigh each choice separately. Some changes may be irreversible.
+
+| Data | What clearing it could affect |
+| --- | --- |
+| Cookies and site data | You could be signed out or lose preferences and local drafts. Signing back in may not restore them. Safari changes can also affect other apps. |
+| History | Selected visits may disappear from your account and other synced devices, including those using iCloud. |
+| Cache | Clearing the cache can affect every site in the profile and trigger new downloads. Some browsers group cached files with site data. |
+
+Check the active profile and sync settings. Save drafts. The browser may list site data separately from its history and cache. A record for `claude.ai` and one for `s-cdn.anthropic.com` have different meanings. [Section 4](#4-understanding-web-records) explains how to read them.
+
+**Cancel** if the browser groups entries under `anthropic.com` or includes other sites, passwords or form data you want to keep. Avoid “Remove All” and time-based clearing if you only want to affect a single host.
+
+If you choose to remove specific entries, review the selection before confirming. Menu names vary by version.
+
+- **[Chrome and Chromium browsers](https://support.google.com/chrome/answer/95647?hl=en)** — Under **Settings → Privacy and security → Third-party cookies**, open **See all site data and permissions**. Remove only the intended entry. For visits, search **History** and verify the host in each selected address.
+- **[Safari](https://support.apple.com/guide/safari/manage-cookies-sfri11471/mac)** — Open **Safari → Settings → Privacy → Manage Website Data**. Check the selected site before clicking **Remove**. For visits, search **History → Show All History** and limit removal to the selected rows. [Check how iCloud syncs history](https://support.apple.com/guide/safari/sfri47acf5d6/mac).
+- **[Firefox](https://support.mozilla.org/en-US/kb/clear-cookies-and-site-data-firefox)** — Under **Settings → Privacy & Security**, find the controls for managing data by site. Check your selection before saving changes. For visits, select individual entries under **History → Show All History**.
+
+If you accept that clearing the cache in Chrome or Firefox may affect multiple sites, open the dialog for deleting browsing data and select only cached files. Cancel if you are unsure what else will be affected.
+
+## 3. Permissions, login items and extensions
+
+**Before making changes**, consider which features depend on each setting. Revoking a permission can interrupt screen sharing, microphone use or file access. Turning off automatic startup may mean you need to open Claude manually. Disabling an extension interrupts its integration. Removing it can also erase its settings.
+
+You can review these settings manually without changing anything. The inspector does not read macOS privacy permissions or determine whether a browser extension is enabled.
+
+- [System Settings → Privacy & Security](https://support.apple.com/guide/mac-help/mchl211c911f/mac) — Check Accessibility, Input Monitoring, Screen Recording, Microphone, Files & Folders, Automation and Full Disk Access.
+- [System Settings → General → Login Items & Extensions](https://support.apple.com/guide/mac-help/mtusr003/mac) — Review items that open at login and apps allowed to run in the background.
+- **Browser extensions** — Check whether the extension is enabled. A browser connection file (`NativeMessagingHosts`) can remain after an app is gone.
+
+If you decide to change a setting, record its original value. Change one item you recognize, check the feature and restore the previous setting if needed. Leave managed settings and VS Code extensions intact. Ask for help identifying unfamiliar agents or browser connection files.
+
+## 4. Understanding web records
+
+[Anthropic’s network documentation](https://code.claude.com/docs/en/desktop) lists `s-cdn.anthropic.com` among the hosts used by Claude Desktop. Its name alone does not identify which app loaded a resource or why. A browser can store records while displaying a web page.
+
+| Report item | What it tells you |
+| --- | --- |
+| History entry for `claude.ai` | A page address was stored. This alone does not establish a request to `s-cdn.anthropic.com`. |
+| Mention or network property for `s-cdn.anthropic.com` | A local file refers to the host. The record may contain no individual request. |
+| Cache key for that host | A stored resource address names the host. Only some cache formats also provide readable response metadata. |
+| Cached HTTP 2xx response | The inspector recognized a successful status in a Chromium cache entry. For a GIF it can also recognize dimensions of 1 × 1 pixel. The dimensions do not reveal the purpose of the resource. |
+
+These observations can overlap. A single cache entry may appear in several counts. The displayed dates describe changes to cache files and may differ from the date of the original request. A hosts file entry describes local configuration only. The inspector leaves it unchanged and performs no network test.
+
+**Web records and Umber Finch markers are separate.** For Umber Finch, the inspector checks selected file names and a phrase in local app logs. These observations cannot establish activation, collection or transmission. An empty result cannot rule out past activity.
+
+## 5. If you have already decided to stop using Claude Desktop
+
+**No diagnostic result alone calls for uninstalling the app.** If you are unsure, leave the app and its data in place. Section 1 explains how to check the installed version.
+
+### A. Application
+
+**Possible consequences.** Everyone using this copy will lose access to it. Connectors may stop working. Quitting may discard unsaved work. Your online account, subscription and remote data are separate. Local data may remain. Restoring access may require reinstalling the app and restoring settings.
+
+If you have already decided to remove the app, check who uses it, identify any connectors and verify your backups of projects and settings. Ask IT to handle managed installations. If the app is already absent, there is no need to reinstall it.
+
+For a personal installation, quit Claude with **⌘Q** after backing up. Confirm that you have the right `Claude.app` in `/Applications` or `~/Applications`. If an uninstaller is provided, review its options. Cancel if it would also delete data you have not chosen to remove. If there is no uninstaller, move only the app to the Trash without emptying it. [Apple’s instructions](https://support.apple.com/en-us/102610)
+
+**You can stop here.** Removing an app and deleting its local data are separate decisions.
+
+### B. Local data, a separate decision
+
+**You could permanently lose projects, sessions, settings and connector access.** Keep configuration files such as `claude_desktop_config.json` private. Preserve logs and `umber-finch*.json` files for possible review. Local changes cannot erase information already received by a remote service.
+
+If you have separately decided to review local data and verified your backup, use these locations for reference only. In Finder, **⇧⌘G** opens Go to Folder. The `~` symbol stands for your home folder.
+
+```text
+~/Library/Application Support/Claude
+~/Library/Preferences/com.anthropic.claudefordesktop.plist
+~/Library/Caches/com.anthropic.claudefordesktop
+~/Library/Caches/com.anthropic.claudefordesktop.ShipIt
+~/Library/Caches/Claude
+~/Library/HTTPStorages/com.anthropic.claudefordesktop
+~/Library/HTTPStorages/com.anthropic.claudefordesktop.binarycookies
+~/Library/WebKit/com.anthropic.claudefordesktop
+~/Library/Saved Application State/com.anthropic.claudefordesktop.savedState
+```
+
+Confirm the origin and contents of each item. Preserve shared projects, MCP settings, API access, Claude Code (`~/.claude`), VS Code and its extensions. Never move the entire `Application Support/Claude` folder or any parent folder.
+
+For individually selected items, prefer a reversible move to approved encrypted storage. Record each original path so you can restore the item with the app closed. You can then compare reports from before and after the change. A preserved log may still produce a finding.
+
+## Further reading
+
+Independent analyses by [Objective-See](https://objective-see.org/blog/blog_0x8B.html) and [LayoutXML](https://github.com/LayoutXML/Umber-Finch-check#what-it-looks-for) describe observations from specific versions. The [technical reference](technical.en.md) lists the checks and their limits.
