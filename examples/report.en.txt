@@ -1,6 +1,6 @@
 SYNTHETIC EXAMPLE • No Mac was scanned
 
-JMC Privacy Inspector    |    2026-12-30    |    v1.3.0
+JMC Privacy Inspector    |    2027-01-01    |    v1.4.0
 Current user • Read-only scan • No data sent by this script
 Partial scan. See the limitations at the end of this report.
 
@@ -14,6 +14,10 @@ Cached HTTP response. This does not establish a link to Umber Finch.
   • Keys with claude.ai in the site context (Chrome × 1)
   • Cached HTTP 2xx response in Chromium (Chrome × 1)
   • Of those, GIF headers indicating a 1 × 1 pixel image (Chrome × 1)
+  • Cached address matching a Sift image path (Chrome × 1)
+  • Possible title in a cached Sift URL (value omitted) (Chrome × 1)
+  • Possible title field with a cached 2xx response (Chrome × 1)
+A title parameter does not establish what a provider received or retained.
   • Chrome • HTTP cache modified 2026-12-27
 The image dimensions do not reveal why it was loaded.
 
@@ -26,7 +30,25 @@ A visit to claude.ai alone does not establish a request to the subdomain.
 No local redirection for this domain in hosts.
 No network connection was attempted.
 
-5   SCOPE AND LIMITATIONS
+5   GLISTENING SUMMIT
+  • Glistening Summit name in a resource (Applications × 1)
+  • Wording consistent with an anti-fraud notice (Applications × 1)
+Application resources read · 2
+A text match cannot establish intent, influence on an assistant or execution.
+
+6   CHATGPT / CODEX
+  • Logs mentioning turn_diff_analytics (ChatGPT / Codex × 1)
+  • Local checkpoint directories (ChatGPT / Codex × 1)
+Log files read 3 • Checkpoint roots examined 1
+These local records cannot confirm a transfer or a server-side change.
+Local declarations in config.toml
+  • analytics.enabled · disabled
+  • otel.exporter · none
+  • otel.trace_exporter · none
+  • otel.metrics_exporter · none
+The active settings, account preferences and network traffic are not checked.
+
+7   SCOPE AND LIMITATIONS
 Chromium cache keys 120 • SQLite databases 1 • Network state files 0
 Firefox cache entries 0 • Claude logs 2
 Startup files 3 • Browser messaging files 0
@@ -35,7 +57,7 @@ A folder alone does not confirm that an app is installed.
 Limits encountered
   • Access denied or read failed (Safari × 1)
 
-This scan does not read application code or the contents of the Umber Finch files.
+No application code was executed. Umber Finch data files were not opened.
 A negative result cannot rule out past activity.
 Other accounts, cleared caches and custom locations can leave gaps.
 This check cannot determine whether any documents were transmitted.

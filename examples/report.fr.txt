@@ -1,6 +1,6 @@
 EXEMPLE FICTIF • Aucun Mac analysé
 
-JMC Privacy Inspector    |    2026-12-30    |    v1.3.0
+JMC Privacy Inspector    |    2027-01-01    |    v1.4.0
 Session courante • Lecture seule • Aucune transmission par le script
 Contrôle partiel. Voir les limites en fin de rapport.
 
@@ -14,6 +14,10 @@ Réponse HTTP en cache. Aucun lien avec Umber Finch n’est établi.
   • Dont clé avec claude.ai comme site de contexte (Chrome × 1)
   • Réponse HTTP 2xx dans une entrée de cache Chromium (Chrome × 1)
   • Dont en-têtes GIF indiquant une image de 1 × 1 pixel (Chrome × 1)
+  • Adresse en cache correspondant au chemin d’une image Sift (Chrome × 1)
+  • Titre possible dans une adresse Sift en cache (valeur masquée) (Chrome × 1)
+  • Champ de titre possible avec réponse 2xx en cache (Chrome × 1)
+Un paramètre de titre ne dit pas ce qu’un prestataire a reçu ou conservé.
   • Chrome • Cache HTTP modifié le 2026-12-27
 Les dimensions de l’image ne renseignent pas sur la raison de son chargement.
 
@@ -26,7 +30,25 @@ Une visite de claude.ai ne suffit pas à établir un appel au sous-domaine.
 Aucune redirection locale du domaine dans hosts.
 Aucune connexion réseau n’a été tentée.
 
-5   PORTÉE ET LIMITES
+5   GLISTENING SUMMIT
+  • Nom Glistening Summit dans une ressource (Applications × 1)
+  • Formulation compatible avec un avertissement antifraude (Applications × 1)
+Ressources d’application lues · 2
+Un texte ne prouve ni intention, ni influence sur un assistant, ni exécution.
+
+6   CHATGPT / CODEX
+  • Journaux mentionnant turn_diff_analytics (ChatGPT / Codex × 1)
+  • Dossiers de points de contrôle locaux (ChatGPT / Codex × 1)
+Journaux lus 3 • Racines de points de contrôle examinées 1
+Ces traces locales ne confirment ni un transfert ni un changement côté serveur.
+Déclarations locales dans config.toml
+  • analytics.enabled · désactivé
+  • otel.exporter · aucun
+  • otel.trace_exporter · aucun
+  • otel.metrics_exporter · aucun
+Les réglages actifs, les préférences du compte et le trafic réseau ne sont pas vérifiés.
+
+7   PORTÉE ET LIMITES
 Clés Chromium 120 • Bases SQLite 1 • Fichiers d’état réseau 0
 Entrées Firefox 0 • Journaux de Claude 2
 Fichiers de démarrage 3 • Fichiers de liaison 0
@@ -35,7 +57,7 @@ Un dossier ne suffit pas à confirmer que l’application est installée.
 Limites rencontrées
   • Accès refusé ou lecture impossible (Safari × 1)
 
-Ce diagnostic ne lit ni le code des applications ni le contenu des fichiers Umber Finch.
+Aucun code d’application exécuté. Fichiers de données Umber Finch non ouverts.
 Un résultat négatif ne permet pas d’exclure une activité ancienne.
 D’autres sessions, caches purgés ou emplacements non couverts restent possibles.
 Ce diagnostic ne détermine pas si des documents ont été transmis.

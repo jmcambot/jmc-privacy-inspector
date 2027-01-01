@@ -80,7 +80,7 @@ def plain(text):
 
 def synthetic(codes):
     return {
-        "version": "1.3.0", "date": "2026-01-02", "partial": 0,
+        "version": "1.4.0", "date": "2026-01-02", "partial": 0,
         "findings": {code: {"Chrome" if code.startswith("WEB_") else "Claude Desktop": 1}
                      for code in codes},
         "warnings": {}, "coverage": {"hosts": 1, "cache_keys": 1},

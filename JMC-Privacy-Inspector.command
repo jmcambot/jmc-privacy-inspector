@@ -14,13 +14,14 @@ BEGIN {
     $ENV{PATH}='/usr/bin:/bin:/usr/sbin:/sbin';
     delete @ENV{qw(IFS CDPATH ENV BASH_ENV PERL5OPT PERL5LIB PERLLIB SQLITE_HISTORY)};
 }
-use constant VERSION_DIAG => '1.3.0';
+use constant VERSION_DIAG => '1.4.0';
 my $host = 's-cdn.anthropic.com';
 my $origin = qr{\Ahttps?://s-cdn\.anthropic\.com\.?(?::[0-9]{1,5})?(?:[/?#]|\z)}i;
 my $magic = pack('H*','305c72a71b6dfbfc');
 my $endmagic = pack('H*','d8410d97456ffaf4');
 my $MiB = 1024*1024;
 our ($R,$src,$root,$home,$lib,$fake,$interactive,%dirs,%visited);
+our $resources=0;
 our $lang='en';
 sub msg { return $lang eq 'fr' ? $_[1] : $_[0]; }
 
@@ -38,6 +39,17 @@ sub source_name {
 }
 
 my %labels=(
+    SIFT_SCRIPT => ['Cached address matching the Sift script path', 'Adresse en cache correspondant au chemin du script Sift'],
+    SIFT_IMAGE => ['Cached address matching a Sift image path', 'Adresse en cache correspondant au chemin d’une image Sift'],
+    TITLE_FIELD => ['Possible title in a cached Sift URL (value omitted)', 'Titre possible dans une adresse Sift en cache (valeur masquée)'],
+    TITLE_GENERIC => ['Generic Claude label in a cached Sift URL', 'Libellé générique Claude dans une adresse Sift en cache'],
+    TITLE_2XX => ['Possible title field with a cached 2xx response', 'Champ de titre possible avec réponse 2xx en cache'],
+    GS_LOG => ['Glistening Summit name in a Claude log', 'Nom Glistening Summit dans un journal de Claude'],
+    GS_RESOURCE => ['Glistening Summit name in a resource', 'Nom Glistening Summit dans une ressource'],
+    NOTICE_TEXT => ['Wording consistent with an anti-fraud notice', 'Formulation compatible avec un avertissement antifraude'],
+    CX_LOCAL => ['Logs mentioning turn_diff_analytics', 'Journaux mentionnant turn_diff_analytics'],
+    CX_EVENT => ['Logs mentioning codex_turn_diff_event', 'Journaux mentionnant codex_turn_diff_event'],
+    CX_SNAPSHOT => ['Local checkpoint directories', 'Dossiers de points de contrôle locaux'],
     UF_BIN => ['File named umber-finch.bin', 'Fichier nommé umber-finch.bin'],
     UF_INIT => ['File named umber-finch.json', 'Fichier nommé umber-finch.json'],
     UF_2 => ['File named umber-finch-2.json', 'Fichier nommé umber-finch-2.json'],
@@ -92,6 +104,7 @@ my %labels=(
         'Autre redirection dans hosts, à examiner'],
 );
 my %reasons=(
+    config => ['Settings syntax not covered or ambiguous', 'Syntaxe de configuration non couverte ou ambiguë'],
     access => ['Access denied or read failed',
         'Accès refusé ou lecture impossible'],
     changing => ['File changed or disappeared during the scan',
@@ -217,6 +230,177 @@ sub tool {
     close $pipe or return;
     return $out;
 }
+# Local markers only. Never return captured text, titles or setting values.
+sub title_marker {
+    my ($url)=@_;
+    findit('SIFT_SCRIPT') if $url =~ m{\Ahttps?://s-cdn\.anthropic\.com\.?(?::\d{1,5})?/s\.js(?:[?#]|\z)}i;
+    findit('SIFT_IMAGE') if $url =~ m{\Ahttps?://s-cdn\.anthropic\.com\.?(?::\d{1,5})?/images/[0-9]+\.gif(?:[?#]|\z)}i;
+    return unless $url =~ m{\Ahttps?://s-cdn\.anthropic\.com\.?(?::\d{1,5})?/images/[0-9]+\.gif\?([^#]*)}i;
+    my $query=$1;
+    return unless $query =~ /(?:\A|&)(?:t|%74)=([^&]+)/;
+    my $field=$1;
+    return if $field =~ /\A(?:\+|%20)*\z/;
+    return $field =~ /\A(?:\+|%20)*Claude(?:\+|%20)*\z/i ? 'TITLE_GENERIC' : 'TITLE_FIELD';
+}
+
+# Streaming literal matches. Data under inspection never supplies patterns or instructions.
+sub match_stream {
+    my ($path,$limit,$patterns)=@_;
+    my $f=reader($path) or return;
+    if (-s $f > $limit) {issue('size');return;}
+    my ($size,$tail)=(0,'');
+    my %seen;
+    while (1) {
+        my $n=read($f,my $buf,256*1024);
+        return issue('access') unless defined $n;
+        last unless $n;
+        if (($size+=$n)>$limit) {issue('size');return;}
+        my $chunk=$tail.$buf;
+        for my $tag (keys %$patterns) {
+            $seen{$tag}=1 if index($chunk,$patterns->{$tag})>=0;
+        }
+        $tail=substr($chunk,-160);
+    }
+    return \%seen;
+}
+
+sub resource_marks {
+    my ($base)=@_;
+    for my $name ('Resources/ion-dist.asar','Frameworks/libScripText.dylib') {
+        my $seen=match_stream("$base/$name",256*$MiB,{
+            GS_RESOURCE=>'cai_glistening_summit',
+            notice=>'fraud evasion guide',
+            context=>'Anti-fraud', qualifier=>'bot detection',
+        }) or next;
+        covered('resources');
+        findit('GS_RESOURCE') if $seen->{GS_RESOURCE};
+        findit('NOTICE_TEXT') if $seen->{notice} && $seen->{context} && $seen->{qualifier};
+    }
+}
+
+# Parse only unambiguous declarations, not arbitrary TOML. Reject ambiguous
+# constructs instead of treating code examples in multiline strings as settings.
+sub preferences {
+    my ($path)=@_;
+    my $data=small($path,$MiB);
+    return unless defined $data;
+    covered('config');
+    my $section='';
+    my %settings;
+    my $unclear=sub {issue('config');$R->{preferences}={status=>'unknown'};};
+    return $unclear->() if $data =~ /"""|'''|\x00/;
+    for (split /\n/,$data) {
+        s/^\s+|\s+$//g;
+        next if !length || /^#/;
+        if (/^\[\[\s*[A-Za-z0-9_.-]+\s*\]\]\s*(?:#.*)?$/) {
+            $section='other';
+            next;
+        }
+        if (/^\[/) {
+            return $unclear->() unless /^\[\s*([^\[\]]+?)\s*\]\s*(?:#.*)?$/;
+            $section=$1;
+            return $unclear->() if $section =~ /^["'](?:analytics|otel)/;
+            next;
+        }
+        next if length($section) && $section ne 'analytics' && $section ne 'otel';
+        my $s=$_;
+        $s="$section.$s" if length $section;
+        return $unclear->() if $s =~ /^["'](?:analytics|otel)/;
+        next unless $s =~ /^(analytics|otel)\b/;
+        return $unclear->() unless $s =~ /^(analytics|otel)\s*\.\s*([a-z_]+)\s*=\s*(.*?)\s*$/;
+        my ($area,$key,$rhs)=($1,$2,$3);
+        next if $area eq 'otel' && $key !~ /^(?:exporter|metrics_exporter|trace_exporter)$/;
+        return $unclear->() if exists $settings{$key};
+        if ($area eq 'analytics') {
+            return $unclear->() unless $key eq 'enabled' && $rhs =~ /^(true|false)\s*(?:#.*)?$/;
+            $settings{$key}=$1 eq 'true'?'on':'off';
+        } elsif ($rhs =~ /^(['"])none\1\s*(?:#.*)?$/) {
+            $settings{$key}='none';
+        } elsif ($rhs =~ /^(['"])statsig\1\s*(?:#.*)?$/ && $key eq 'metrics_exporter') {
+            $settings{$key}='statsig';
+        } elsif ($rhs =~ /^\{\s*["']?otlp-(?:http|grpc)["']?\s*=.*\}\s*$/) {
+            $settings{$key}='custom';
+        } else {return $unclear->();}
+    }
+    $R->{preferences}={status=>'read',map {$_=>($settings{$_}//'unset')} qw(enabled exporter trace_exporter metrics_exporter)};
+}
+
+sub codex {
+    local $src='ChatGPT / Codex';
+    preferences("$home/.codex/config.toml");
+    my $at="$home/.codex/turn-diff-snapshots/checkpoints";
+    if (kind($at) eq 'd') {
+        covered('checkpoint_root');
+        for my $id (names($at)) {
+            next if $id =~ /^\./;
+            findit('CX_SNAPSHOT') if kind("$at/$id") eq 'd';
+        }
+    }
+    # Exclude conversation archives, Git repositories and checkpoint contents.
+    my @queue=(["$lib/Logs/com.openai.codex",0],["$home/.codex/log",0]);
+    my ($count,$bytes,$dirs)=(0,0,0);
+    while (@queue) {
+        my ($dir,$level)=@{shift @queue};
+        for my $n (sort(names($dir))) {
+            my $p="$dir/$n";
+            if ($n =~ /^\d{1,4}$/ && $level<3 && kind($p) eq 'd') {
+                return issue('limit') if ++$dirs>512;
+                push @queue,[$p,$level+1];
+                next;
+            }
+            next unless $n =~ /^[a-zA-Z0-9._ -]+\.log(?:\.\d+)?$/i && kind($p) eq 'f';
+            return issue('limit') if ++$count>1500 || ($bytes+=(-s $p || 0))>512*$MiB;
+            my $seen=match_stream($p,64*$MiB,{
+                CX_LOCAL=>'turn_diff_analytics', CX_EVENT=>'codex_turn_diff_event',
+            }) or next;
+            covered('codex_logs');
+            findit($_) for keys %$seen;
+        }
+    }
+}
+
+sub privacy_lines {
+    my ($r)=@_;
+    my $p=$r->{preferences}||{};
+    my $c=$r->{coverage};
+    my @out=('', '5   GLISTENING SUMMIT',
+        result_lines($r,qw(GS_LOG GS_RESOURCE NOTICE_TEXT)));
+    push @out, msg('No matching name in the sources checked.','Aucun nom correspondant dans les sources examinées.')
+        unless total($r,'GS_LOG') || total($r,'GS_RESOURCE');
+    if ($c->{resources_requested}) {
+        push @out,msg('Application resources read','Ressources d’application lues').' · '.($c->{resources}||0);
+        push @out,msg('A text match cannot establish intent, influence on an assistant or execution.',
+            'Un texte ne prouve ni intention, ni influence sur un assistant, ni exécution.');
+    } else {
+        push @out,msg('Resource check skipped. Use --resources to include them.',
+                     'Ressources non examinées. Option facultative --ressources.');
+    }
+    push @out,'','6   CHATGPT / CODEX',
+        result_lines($r,qw(CX_LOCAL CX_EVENT CX_SNAPSHOT)),
+        sprintf(msg('Log files read %d • Checkpoint roots examined %d',
+                    'Journaux lus %d • Racines de points de contrôle examinées %d'),
+                    $c->{codex_logs}||0,$c->{checkpoint_root}||0);
+    push @out,msg('No matching markers in the sources checked.','Aucun marqueur dans les sources examinées.')
+        unless grep {total($r,$_)} qw(CX_LOCAL CX_EVENT CX_SNAPSHOT);
+    push @out,msg('These local records cannot confirm a transfer or a server-side change.',
+                 'Ces traces locales ne confirment ni un transfert ni un changement côté serveur.');
+    if (($p->{status}//'') eq 'read') {
+        my %state=(on=>msg('enabled','activé'),off=>msg('disabled','désactivé'),
+            none=>msg('none','aucun'),custom=>msg('custom','personnalisé'),
+            statsig=>'Statsig',unset=>msg('not specified','non précisé'));
+        push @out,msg('Local declarations in config.toml','Déclarations locales dans config.toml');
+        for my $k (qw(enabled exporter trace_exporter metrics_exporter)) {
+            my $label=$k eq 'enabled'?'analytics.enabled':"otel.$k";
+            push @out,"  • $label · ".($state{$p->{$k}//''}//$state{unset});
+        }
+    } else {
+        push @out,msg('Local settings could not be determined.','Réglages locaux indéterminés.');
+    }
+    push @out,msg('The active settings, account preferences and network traffic are not checked.',
+        'Les réglages actifs, les préférences du compte et le trafic réseau ne sont pas vérifiés.');
+    return @out;
+}
+
 sub search_log {
     my ($file)=@_;
     my $in=reader($file) or return;
@@ -225,6 +409,7 @@ sub search_log {
         $f=eval {require IO::Uncompress::Gunzip; IO::Uncompress::Gunzip->new($in,Transparent=>0,MultiStream=>1)};
         return issue('gzip') unless $f;
     }
+    my $summit=0;
     my ($read,$last,$started,$domain)=(0,'',0,0);
     my $max=128*$MiB;
     while (1) {
@@ -233,11 +418,13 @@ sub search_log {
         last unless $n;
         if (($read+=$n)>$max) {issue('size');last;}
         $buf=$last.$buf;
+        $summit ||= index($buf,'cai_glistening_summit')>=0;
         $started ||= index($buf,'[umber-finch] worker forked')>=0;
         $domain ||= $buf =~ /(?<![a-z0-9_.-])s-cdn\.anthropic\.com(?=[\s:\/"'?\\#\],)]|\z)/i;
         $last=substr($buf,-128);
     }
     findit('UF_WORKER') if $started;findit('WEB_LOG') if $domain;
+    findit('GS_LOG') if $summit;
     covered('log');
 }
 sub classify_hosts {
@@ -271,7 +458,8 @@ sub bundle {
     issue('identity') unless defined $bid;
     findit($cached?'UPDATE':defined($bid)?'APP':'APP_NAME');
     my $rd="$p/Resources";
-    # Only check for a named file on disk. Never open binaries or archives.
+    # A separate opt-in reads two fixed resources of identified, installed bundles.
+    resource_marks($p) if $resources && defined($bid) && !$cached;
     for my $sub ('','/resources','/app.asar.unpacked','/app.asar.unpacked/resources','/app/resources') {
         findit('UF_BIN') if kind("$rd$sub/umber-finch.bin") eq 'f';
     }
@@ -398,6 +586,8 @@ sub chrome_item {
     my ($url)=$key=~m{(?:\A(?:[0-9]+/[0-9]+/)?|[ \t])(https?://[^\s\0]+)\z}i;
     return unless defined $url && $url =~ $origin;
     findit('WEB_KEY');
+    my $title=title_marker($url);
+    findit($title) if $title;
     if ($key=~m{(?:_dk_|\s)https?://claude\.ai(?::\d+)?/?\s}i) {findit('WEB_PARTITION');}
     my $eof=read_at($f,$sz-24,24);
     return issue('format') unless defined $eof && substr($eof,0,8) eq $endmagic;
@@ -412,6 +602,7 @@ sub chrome_item {
     return issue('format') unless defined $status;
     return unless $status>=200 && $status<300;
     findit('WEB_RESPONSE');
+    findit('TITLE_2XX') if ($title//'') eq 'TITLE_FIELD';
     my @st=stat($f);
     if (@st) {
         my $day=strftime('%Y-%m-%d',localtime($st[9]));
@@ -436,7 +627,10 @@ sub firefox_item {
     my ($uri)=$data=~m{(?:\A|[\x00,:])(https?://[^\x00\s]+)\x00}i;
     return unless defined $uri && $uri =~ $origin;
     my $before=substr($data,0,index($data,$uri));
-    findit('WEB_FIREFOX') unless $before =~ /(?:response-head|request-method)\x00/i;
+    return if $before =~ /(?:response-head|request-method)\x00/i;
+    findit('WEB_FIREFOX');
+    my $title=title_marker($uri);
+    findit($title) if $title;
 }
 sub cache_dir {
     my ($dir,$ff)=@_;
@@ -570,12 +764,15 @@ sub audit {
     local ($home,$root,$lib,$fake,$src)=($usr,$base,"$usr/Library",$test,'macOS');
     local (%dirs,%visited);
     local $R={version=>VERSION_DIAG,findings=>{},warnings=>{},coverage=>{},cache_days=>{},browsers=>{},versions=>[]};
-    progress(msg('1/3  Claude Desktop, logs and startup items','1/3  Claude Desktop, journaux et démarrage'));
+    covered('resources_requested') if $resources;
+    progress(msg('1/4  Claude Desktop, logs and startup items','1/4  Claude Desktop, journaux et démarrage'));
     desktop();
-    progress(msg('2/3  Browsers, caches and relevant history entries','2/3  Navigateurs, caches et historique ciblé'));
+    progress(msg('2/4  Browsers, caches and relevant history entries','2/4  Navigateurs, caches et historique ciblé'));
     browser_roots();
-    progress(msg('3/3  Local hosts file entries','3/3  Règles locales du fichier hosts'));
+    progress(msg('3/4  Local hosts file entries','3/4  Règles locales du fichier hosts'));
     classify_hosts();
+    progress(msg('4/4  ChatGPT and Codex local records','4/4  Traces locales de ChatGPT et Codex'));
+    codex();
     $R->{partial}=keys(%{$R->{warnings}})?1:0;
     return $R;
 }
@@ -655,7 +852,11 @@ sub report {
                        'En cas de doute, conservez les fichiers et demandez conseil à votre service informatique.');
     }
     push @text,'',msg("2   DOMAIN $host","2   DOMAINE $host"), $web,
-        result_lines($r,qw(WEB_KEY WEB_PARTITION WEB_RESPONSE WEB_PIXEL WEB_FIREFOX WEB_APPLE WEB_STATE WEB_HISTORY WEB_LOG WEB_TEXT));
+        result_lines($r,qw(WEB_KEY WEB_PARTITION WEB_RESPONSE WEB_PIXEL WEB_FIREFOX WEB_APPLE WEB_STATE WEB_HISTORY WEB_LOG WEB_TEXT SIFT_SCRIPT SIFT_IMAGE TITLE_FIELD TITLE_2XX TITLE_GENERIC));
+    if (total($r,'TITLE_FIELD') || total($r,'TITLE_GENERIC')) {
+        push @text,msg('A title parameter does not establish what a provider received or retained.',
+            'Un paramètre de titre ne dit pas ce qu’un prestataire a reçu ou conservé.');
+    }
     for my $browser (sort keys %{$r->{cache_days}}) {
         my $dates=$r->{cache_days}{$browser};
         push @text,"  • $browser".msg(' • HTTP cache modified ', ' • Cache HTTP modifié le ').
@@ -677,7 +878,8 @@ sub report {
     push @text,'',msg('4   LOCAL CONFIGURATION','4   CONFIGURATION LOCALE'), $redir,
         msg('No network connection was attempted.',
             'Aucune connexion réseau n’a été tentée.'),
-        '',msg('5   SCOPE AND LIMITATIONS','5   PORTÉE ET LIMITES');
+        privacy_lines($r),
+        '',msg('7   SCOPE AND LIMITATIONS','7   PORTÉE ET LIMITES');
     my $c=$r->{coverage};
     push @text,sprintf(msg('Chromium cache keys %d • SQLite databases %d • Network state files %d',
                            'Clés Chromium %d • Bases SQLite %d • Fichiers d’état réseau %d'),
@@ -697,8 +899,8 @@ sub report {
     for my $reason (sort keys %{$r->{warnings}}) {
         push @text,finding_line($reasons{$reason},$r->{warnings}{$reason});
     }
-    push @text,'',msg('This scan does not read application code or the contents of the Umber Finch files.',
-                       'Ce diagnostic ne lit ni le code des applications ni le contenu des fichiers Umber Finch.'),
+    push @text,'',msg('No application code was executed. Umber Finch data files were not opened.',
+                       'Aucun code d’application exécuté. Fichiers de données Umber Finch non ouverts.'),
                msg('A negative result cannot rule out past activity.',
                    'Un résultat négatif ne permet pas d’exclure une activité ancienne.'),
                msg('Other accounts, cleared caches and custom locations can leave gaps.',
@@ -738,7 +940,7 @@ leave everything in place and consult a trusted specialist or your IT team.
 
   [1] Keep Claude Desktop and check the version
   [2] Browser data
-  [3] Permissions, login items and extensions
+  [3] Permissions, login items, extensions and Codex settings
   [4] Understanding web records
   [5] If you have already decided to stop using Claude Desktop
 
@@ -764,6 +966,9 @@ You can review settings without changing them. Restricting permissions
 may prevent screen sharing or file access. Disabling an extension or a
 login item can interrupt an integration. Record the original setting so
 you can restore it. Leave managed settings and VS Code extensions alone.
+Codex settings reflect local declarations only. Unspecified means the
+script found no explicit setting. A checkpoint folder or log entry cannot
+tell you what data left your Mac. Do not share real logs or configuration.
 ---
 4   UNDERSTANDING WEB RECORDS
 A history entry records an address. A browser cache can also contain a
@@ -771,6 +976,8 @@ response. A cache file’s modification date can differ from the request date.
 The dimensions of a 1 × 1 pixel GIF do not reveal why it was loaded.
 These records alone do not identify which app initiated the request
 or establish any link to Umber Finch.
+A title field may hold a generic label. The report omits its value.
+The optional --resources check looks for known text without following it.
 ---
 5   ONLY IF YOU HAVE ALREADY DECIDED TO STOP USING CLAUDE DESKTOP
 The app’s presence alone does not justify removing it. You can keep it
@@ -792,7 +999,7 @@ suspecté, gardez les éléments en place et demandez un avis spécialisé.
 
   [1] Conserver Claude Desktop et vérifier sa version
   [2] Données du navigateur
-  [3] Autorisations, démarrage et extensions
+  [3] Autorisations, démarrage, extensions et réglages Codex
   [4] Comprendre les traces web
   [5] Fin d’utilisation de Claude Desktop déjà décidée
 
@@ -821,6 +1028,9 @@ peut empêcher le partage d’écran ou l’accès aux fichiers. Désactiver une
 extension ou un démarrage automatique peut interrompre une intégration.
 Notez le réglage initial pour pouvoir le rétablir. Laissez les éléments
 gérés et les extensions de VS Code inchangés.
+Pour Codex, une valeur non précisée indique une déclaration non trouvée.
+Un dossier ou une mention dans un journal ne suffit pas à démontrer
+un envoi. Gardez les journaux et la configuration pour vous.
 ---
 4   COMPRENDRE LES TRACES WEB
 L’historique conserve une adresse. Le cache du navigateur peut aussi
@@ -829,6 +1039,8 @@ différer de celle de la requête. Les dimensions d’un GIF de 1 × 1 pixel
 ne précisent pas la raison de son chargement. Ces traces seules ne permettent
 ni d’identifier l’application à l’origine de la requête ni d’établir
 un lien avec Umber Finch.
+Un champ de titre peut contenir un libellé générique. Sa valeur reste masquée.
+L’option --ressources repère des textes connus sans suivre leurs instructions.
 ---
 5   SI LA FIN D’UTILISATION DE CLAUDE DESKTOP EST DÉJÀ DÉCIDÉE
 La présence de l’application ne justifie pas à elle seule son retrait.
@@ -897,12 +1109,13 @@ sub usage {
     my $header='JMC-Privacy-Inspector.command   |   macOS   |   '.VERSION_DIAG."\n\n";
     if ($lang eq 'fr') {
         return $header.<<'HELP';
-Utilisation   ./JMC-Privacy-Inspector.command [--lang fr|en|auto] [mode]
+Utilisation   ./JMC-Privacy-Inspector.command [--lang fr|en|auto] [--ressources] [mode]
 
   Double-clic              Diagnostic local avec menu facultatif
   --texte    --text        Rapport à l’écran, sans pause
   --rapport  --report      Rapport à l’écran et fichier privé dans ~/
   --json                   Résultats agrégés sur la sortie standard
+  --ressources             Chercher des textes fixes dans deux ressources de Claude
   --aide     --help        Afficher cette aide sans diagnostic
 
 Lancez le diagnostic depuis votre session, sans sudo. En mode interactif,
@@ -911,12 +1124,13 @@ guide facultatif en lecture seule. Aucun choix ne lance de nettoyage.
 HELP
     }
     return $header.<<'HELP';
-Usage   ./JMC-Privacy-Inspector.command [--lang en|fr|auto] [mode]
+Usage   ./JMC-Privacy-Inspector.command [--lang en|fr|auto] [--resources] [mode]
 
   Double-click             Local scan with optional menu
   --text    --texte        Show the report without pausing
   --report  --rapport      Show the report and save a private copy in ~/
   --json                   Write aggregate results to standard output
+  --resources              Look for fixed text in two Claude resources
   --help    --aide         Show this help without running a scan
 
 Run from your own account, without sudo. In interactive mode, Return quits
@@ -929,6 +1143,7 @@ sub main {
     binmode STDERR,':encoding(UTF-8)';
     my %modes=('--text'=>'text','--texte'=>'text','--report'=>'report','--rapport'=>'report',
                '--json'=>'json','--help'=>'help','--aide'=>'help','-h'=>'help');
+    local $resources=0;
     my ($mode,$requested,$bad)=('',undef,0);
     my @args=@ARGV;
     while (@args) {
@@ -940,6 +1155,8 @@ sub main {
                 last;
             }
             $requested=$value;
+        } elsif (!$resources && ($a eq '--resources' || $a eq '--ressources')) {
+            $resources=1;
         } elsif (!$mode && exists $modes{$a}) {
             $mode=$modes{$a};
         } else { $bad=1; }

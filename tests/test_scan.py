@@ -55,7 +55,8 @@ def fingerprint(root):
         if stat.S_ISLNK(s.st_mode):
             payload = os.readlink(path)
         elif stat.S_ISREG(s.st_mode):
-            payload = hashlib.sha256(path.read_bytes()).digest()
+            payload = (hashlib.sha256(path.read_bytes()).digest() if s.st_size < 256*1024*1024
+                       else (path.stat().st_size, "oversize"))
         else:
             payload = None
         snapshot[path.relative_to(root)] = (
@@ -185,6 +186,173 @@ class ScanTests(unittest.TestCase):
             con.execute("INSERT INTO visits VALUES(?,?,?)", (i, i, 13300000000000000 + i))
         con.commit()
         return con
+
+    def test_sift_endpoints_are_separate(self):
+        for url in (ORIGIN + "/s.js?ver=1", ORIGIN + "/images/99.gif?test=true",
+                    ORIGIN + "/s.js.txt", ORIGIN + "/sub/images/99.gif?t=x"):
+            self.cache_entry(url)
+        res = self.audit()["findings"]
+        for code in ("SIFT_SCRIPT", "SIFT_IMAGE"):
+            self.assertEqual(res[code], {"Chrome":1})
+        self.assertNotIn("TITLE_FIELD", res)
+
+    def test_resources_cli_is_explicit(self):
+        harness = r'''
+require "./JMC-Privacy-Inspector.command";
+no warnings "redefine";
+local *main::audit=sub {die "Unexpected scan"};
+@ARGV=("--lang","en","--resources","--ressources","--text");
+exit main();
+'''
+        r = subprocess.run(["/usr/bin/perl","-T","-e",harness], cwd=PROJECT, env=self.env,
+                           capture_output=True, timeout=5)
+        self.assertEqual(r.returncode,64)
+        self.assertIn(b"--resources",r.stderr)
+
+    def test_multiline_array_under_unrelated_table(self):
+        put(self.home / ".codex/config.toml",
+            '[[skills.config]]\npath="example"\n[analytics]\nenabled=false\n')
+        self.assertEqual(self.audit()["preferences"]["enabled"],"off")
+
+    def test_title_field_counts_no_text(self):
+        self.cache_entry(ORIGIN + "/images/497750.gif?a=1&t=" + PRIVATE + "%20-%20Claude")
+        r = self.audit()["findings"]
+        for code in ("TITLE_FIELD", "TITLE_2XX"):
+            self.assertEqual(r[code], {"Chrome": 1})
+        self.assertNotIn("TITLE_GENERIC", r)
+
+    def test_title_requires_exact_origin_path_and_parameter(self):
+        for url in (ORIGIN + ".example.org/images/1.gif?t=x", ORIGIN + "/images/1.gif?xt=y",
+                    ORIGIN + "/images/1.gif?x=t=y", ORIGIN + "/images/1.gif?x=1#y&t=z",
+                    ORIGIN + "/other/1.gif?t=x", ORIGIN + "/images/1.gif?t=%20+",
+                    ORIGIN + "/images/1.gif?t=", ORIGIN + "/images/1.gif?url=x%26t%3Dy"):
+            self.cache_entry(url)
+        self.assertFalse(any(k.startswith("TITLE_") for k in self.audit()["findings"]))
+
+    def test_title_generic_is_separate(self):
+        self.cache_entry(ORIGIN + "/images/497750.gif?t=Claude")
+        result = self.audit()["findings"]
+        self.assertIn("TITLE_GENERIC", result)
+        self.assertNotIn("TITLE_FIELD", result)
+        self.assertNotIn("TITLE_2XX", result)
+
+    def test_title_without_response(self):
+        self.cache_entry(ORIGIN + "/images/1.gif?%74=" + PRIVATE, status="403 Forbidden")
+        result = self.audit()["findings"]
+        self.assertIn("TITLE_FIELD", result)
+        self.assertNotIn("TITLE_2XX", result)
+
+    def test_title_firefox(self):
+        put(self.home / "Library/Caches/Firefox/Profiles/xxx/cache2/entries" / ("a"*40),
+            b"body\0\0\0xxxx,:" + (ORIGIN + "/images/12.gif?t=" + PRIVATE).encode() + b"\0response-head\0" + struct.pack(">I",4))
+        result = self.audit()["findings"]
+        self.assertEqual(result["TITLE_FIELD"], {"Firefox": 1})
+        self.assertNotIn("TITLE_2XX", result)
+
+    def test_summit_log_split_and_repeated(self):
+        put(self.log, "x" * (256*1024-5) + "cai_glistening_summit " * 3 + PRIVATE)
+        self.assertEqual(self.audit()["findings"]["GS_LOG"], {"Claude Desktop": 1})
+
+    def test_codex_local_separate_from_event(self):
+        p = self.home / "Library/Logs/com.openai.codex/2026/12/31"
+        put(p / "app.log", "turn_diff_analytics " * 2 + PRIVATE)
+        r = self.audit()
+        self.assertEqual(r["findings"]["CX_LOCAL"], {"ChatGPT / Codex": 1})
+        self.assertNotIn("CX_EVENT", r["findings"])
+        put(self.home / ".codex/log/codex-tui.log", "codex_turn_diff_event " + PRIVATE)
+        r = self.audit()
+        self.assertIn("CX_EVENT", r["findings"])
+        self.assertEqual(r["coverage"]["codex_logs"], 2)
+
+    def test_checkpoints_are_never_opened(self):
+        put(self.home / ".codex/turn-diff-snapshots/checkpoints" / PRIVATE / "objects/blob", PRIVATE)
+        put(self.home / ".codex/sessions/x.log", "codex_turn_diff_event")
+        put(self.home / ".codex/auth.json", PRIVATE)
+        harness = r'''
+require "./JMC-Privacy-Inspector.command";
+no warnings "redefine";
+my $rd=\&main::reader;
+local *main::reader = sub { die "Unexpected read" if $_[0] =~ /checkpoints|sessions|auth\.json/; return $rd->(@_); };
+print JSON::PP->new->utf8->encode(audit($ARGV[0],$ARGV[1],1));
+'''
+        self.assertEqual(self.audit(harness)["findings"], {"CX_SNAPSHOT":{"ChatGPT / Codex": 1}})
+
+    def test_config_aggregates_only(self):
+        put(self.home / ".codex/config.toml",
+            f'# {PRIVATE}\n[analytics]\nenabled = false # comment\n'
+            '[otel]\nexporter="none"\ntrace_exporter = \'none\'\nmetrics_exporter="statsig"\n'
+            f'[projects."/tmp/{PRIVATE}"]\nenabled = true\n')
+        self.assertEqual(self.audit()["preferences"],
+                         dict(status="read", enabled="off", exporter="none",
+                              trace_exporter="none", metrics_exporter="statsig"))
+
+    def test_config_dotted_and_custom(self):
+        put(self.home / ".codex/config.toml", f'analytics.enabled=true\notel.exporter={{otlp-http={{endpoint="{PRIVATE}"}}}}\n')
+        p = self.audit()["preferences"]
+        self.assertEqual((p["enabled"],p["exporter"],p["metrics_exporter"]), ("on","custom","unset"))
+
+    def test_config_ambiguous_never_off(self):
+        for config in ('[analytics]\nenabled=false\nenabled=true', 'x="""\n[analytics]\nenabled=false\n"""',
+                       'analytics.enabled="false"', '[analytics]\nenabled=false extra'):
+            put(self.home / ".codex/config.toml", config)
+            r = self.audit()
+            self.assertIn("config",r["warnings"])
+            self.assertEqual(r["preferences"], {"status":"unknown"})
+
+    def test_config_nested_section_is_not_global(self):
+        put(self.home / ".codex/config.toml", "[profiles.test.analytics]\nenabled=false")
+        self.assertEqual(self.audit()["preferences"]["enabled"], "unset")
+
+    def test_codex_symlink_skipped(self):
+        folder = self.home / ".codex"
+        folder.mkdir()
+        (folder / "config.toml").symlink_to(put(self.root / "outside", "[analytics]\nenabled=false"))
+        r = self.audit()
+        self.assertIn("symlink", r["warnings"])
+        self.assertNotIn("preferences", r)
+
+    def resource_case(self, identifier="com.anthropic.claudefordesktop"):
+        app = self.root / "Applications/Claude.app/Contents"
+        put(app / "Info.plist", plistlib.dumps({"CFBundleIdentifier": identifier,
+                                                "CFBundleShortVersionString": "1.2.3"}))
+        put(app / "Resources/ion-dist.asar", "cai_glistening_summit " + PRIVATE)
+        put(app / "Frameworks/libScripText.dylib",
+            "Anti-fraud " + PRIVATE + " fraud evasion guide bot detection")
+        return app
+
+    def resource_scan(self):
+        return self.audit(PERL_CHECK.replace("print JSON", "local $main::resources=1; print JSON"))
+
+    def test_resource_opt_in(self):
+        self.resource_case()
+        default = self.audit()
+        self.assertNotIn("NOTICE_TEXT", default["findings"])
+        self.assertNotIn("GS_RESOURCE", default["findings"])
+        r = self.resource_scan()
+        self.assertEqual(r["coverage"]["resources"], 2)
+        for k in ("NOTICE_TEXT","GS_RESOURCE"):
+            self.assertEqual(r["findings"][k], {"Applications": 1})
+
+    def test_wrong_bundle_resource_ignored(self):
+        self.resource_case("com.example.test")
+        self.assertFalse(self.resource_scan()["findings"])
+
+    def test_notice_requires_multiple_fragments_same_resource(self):
+        app = self.resource_case()
+        put(app / "Resources/ion-dist.asar", "Anti-fraud bot detection")
+        put(app / "Frameworks/libScripText.dylib", "fraud evasion guide")
+        self.assertNotIn("NOTICE_TEXT", self.resource_scan()["findings"])
+
+    def test_resources_skip_symlinks_and_large_files(self):
+        app = self.resource_case()
+        res = app / "Resources/ion-dist.asar"
+        res.unlink()
+        res.symlink_to(put(self.root / "external", "cai_glistening_summit"))
+        with (app / "Frameworks/libScripText.dylib").open("wb") as stream:
+            stream.truncate(256*1024*1024+1)
+        result = self.resource_scan()
+        self.assertTrue({"size","symlink"} <= result["warnings"].keys())
+        self.assertNotIn("GS_RESOURCE",result["findings"])
 
     def test_empty_profile(self):
         report = self.expect(set())

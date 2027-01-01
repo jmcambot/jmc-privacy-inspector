@@ -1,12 +1,14 @@
 # JMC Privacy Inspector · Guide facultatif
 
-**Version 1.3.0** *pour macOS* · [Présentation](../README.fr.md) · [Fiche technique](technical.fr.md) · [English guide](guide.en.md)
+**Version 1.4.0** *pour macOS* · [Présentation](../README.fr.md) · [Fiche technique](technical.fr.md) · [English guide](guide.en.md)
 
 **Vous pouvez conserver Claude Desktop et ne rien changer à vos réglages.** Ce guide reprend les cinq rubriques du menu **G**. Leur consultation est facultative et ne déclenche aucune action. L’outil n’installe aucune mise à jour, n’efface aucune donnée et ne désinstalle aucune application.
 
 Si vous devez préserver l’état du Mac pour un examen, laissez l’application, les journaux, les caches et les fichiers en place. Conservez le rapport dans un espace privé. Sur un Mac géré, consultez votre service informatique avant tout changement.
 
 ## 1. Conserver Claude Desktop et vérifier sa version
+
+**Glistening Summit.** Une mention dans un journal peut subsister après une mise à jour. Pour rechercher aussi un marqueur et des formulations d’avertissement dans deux ressources de Claude Desktop, ajoutez `--ressources` dans Terminal. Cette étape facultative peut prolonger la lecture. Elle ne permet pas de savoir si un texte a influencé un assistant.
 
 **Pour les mises à jour, privilégiez la [page officielle de téléchargement de Claude Desktop](https://claude.ai/download)** ou la version proposée par votre service informatique. Si l’application est déjà ouverte, vous pouvez consulter **Claude → À propos de Claude**. Le rapport peut aussi afficher les versions de copies en cache ou dont l’identité reste à confirmer.
 
@@ -46,6 +48,8 @@ Si vous acceptez qu’un vidage du cache touche plusieurs sites dans Chrome ou F
 
 ## 3. Autorisations, démarrage et extensions
 
+**ChatGPT et Codex.** Un réglage « non précisé » signifie que le script n’a trouvé aucune déclaration reconnue dans le fichier local. Le diagnostic ne vérifie pas les réglages effectifs. Il compte les dossiers de points de contrôle sans en ouvrir le contenu. Aucun redémarrage ni changement de configuration n’est nécessaire. Gardez les journaux et la configuration pour vous.
+
 **Avant tout changement**, tenez compte des fonctions qui en dépendent. Un droit retiré peut empêcher le partage d’écran ou l’accès au microphone ou à des fichiers. Désactiver le démarrage automatique peut obliger à lancer Claude manuellement. Désactiver une extension interrompt son intégration. La supprimer peut effacer ses réglages.
 
 Vous pouvez consulter ces réglages manuellement sans les modifier. Le diagnostic ne lit pas les autorisations de confidentialité de macOS et ne vérifie pas si une extension du navigateur est active.
@@ -57,6 +61,8 @@ Vous pouvez consulter ces réglages manuellement sans les modifier. Le diagnosti
 Si vous décidez de modifier un réglage, notez sa valeur initiale. Changez un seul élément identifié, vérifiez la fonction concernée et rétablissez la valeur précédente si nécessaire. Laissez intacts les réglages gérés et les extensions VS Code. Faites examiner tout agent ou fichier de liaison inconnu.
 
 ## 4. Comprendre les traces web
+
+**Titres et Sift.** Le rapport distingue le libellé « Claude » d’autres valeurs possibles dans certaines adresses d’images en cache. Les valeurs sont masquées. Évitez de partager les adresses originales, même sous forme de capture d’écran.
 
 La [documentation réseau d’Anthropic](https://code.claude.com/docs/fr/desktop) cite `s-cdn.anthropic.com` parmi les hôtes utilisés par Claude Desktop. Ce nom seul ne révèle ni l’application à l’origine du chargement ni sa finalité. Un navigateur peut enregistrer des traces lors de l’affichage d’une page web.
 

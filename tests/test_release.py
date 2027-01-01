@@ -176,7 +176,7 @@ exit main();
         code = SCRIPT.read_text()
         tables = code.split("my %labels=(", 1)[1].split("sub language", 1)[0]
         names = re.findall(r"^    (\w+) => \[", tables, re.M)
-        self.assertEqual(len(names), 41)
+        self.assertEqual(len(names), 53)
         for lang in ("en", "fr"):
             tech = (ROOT / f"docs/technical.{lang}.md").read_text()
             for name in names:

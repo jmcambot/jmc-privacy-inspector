@@ -1,12 +1,14 @@
 # JMC Privacy Inspector · Optional guide
 
-**Version 1.3.0** *for macOS* · [Overview](../README.md) · [Technical reference](technical.en.md) · [Guide en français](guide.fr.md)
+**Version 1.4.0** *for macOS* · [Overview](../README.md) · [Technical reference](technical.en.md) · [Guide en français](guide.fr.md)
 
 **You can keep Claude Desktop and leave your settings unchanged.** This guide explains the five topics in menu **G**. Each topic is optional. Reading it makes no changes. The inspector does not install updates, clear data or remove applications.
 
 If you need to preserve the current state of the Mac for review, leave the app, logs, caches and files in place. Keep your report private. Consult your IT team before changing a managed Mac.
 
 ## 1. Keep Claude Desktop and check its version
+
+**Glistening Summit.** A log entry can remain after an update. To look for a marker and notice wording in two Claude Desktop resources as well, add `--resources` in Terminal. This optional step can take longer. It cannot establish whether the text influenced an assistant.
 
 **For updates, use the [official Claude Desktop download page](https://claude.ai/download)** or the version provided by your IT team. If the app is already open, you can check **Claude → About Claude**. The report may also list versions from cached updates or copies whose identity could not be verified.
 
@@ -46,6 +48,8 @@ If you accept that clearing the cache in Chrome or Firefox may affect multiple s
 
 ## 3. Permissions, login items and extensions
 
+**ChatGPT and Codex.** An unspecified setting means the script found no recognized declaration in the local file. The check cannot verify effective settings. It counts checkpoint folders without opening their contents. No restart or settings change is required. Keep your configuration and logs private.
+
 **Before making changes**, consider which features depend on each setting. Revoking a permission can interrupt screen sharing, microphone use or file access. Turning off automatic startup may mean you need to open Claude manually. Disabling an extension interrupts its integration. Removing it can also erase its settings.
 
 You can review these settings manually without changing anything. The inspector does not read macOS privacy permissions or determine whether a browser extension is enabled.
@@ -57,6 +61,8 @@ You can review these settings manually without changing anything. The inspector 
 If you decide to change a setting, record its original value. Change one item you recognize, check the feature and restore the previous setting if needed. Leave managed settings and VS Code extensions intact. Ask for help identifying unfamiliar agents or browser connection files.
 
 ## 4. Understanding web records
+
+**Titles and Sift.** The report distinguishes the label “Claude” from other possible values in some cached image URLs. Values are omitted. Avoid sharing the original addresses, even in screenshots.
 
 [Anthropic’s network documentation](https://code.claude.com/docs/en/desktop) lists `s-cdn.anthropic.com` among the hosts used by Claude Desktop. Its name alone does not identify which app loaded a resource or why. A browser can store records while displaying a web page.
 

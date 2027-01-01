@@ -1,8 +1,8 @@
 # JMC Privacy Inspector · Technical reference
 
-**Version 1.3.0** *for macOS* · [Overview](../README.md) · [User guide](guide.en.md) · [Fiche technique en français](technical.fr.md) · [Accueil en français](../README.fr.md) · [Guide en français](guide.fr.md)
+**Version 1.4.0** *for macOS* · [Overview](../README.md) · [User guide](guide.en.md) · [Fiche technique en français](technical.fr.md) · [Accueil en français](../README.fr.md) · [Guide en français](guide.fr.md)
 
-JMC Privacy Inspector examines local records associated with Claude Desktop, including names related to Umber Finch. It reports web records for `s-cdn.anthropic.com` separately. It also notes explicit entries for that host in the local hosts file.
+JMC Privacy Inspector examines local records associated with Claude Desktop, including names related to Umber Finch. It reports web records for `s-cdn.anthropic.com` separately. It also notes explicit entries for that host in the local hosts file. It checks selected Codex records separately, including desktop app logs.
 
 **A web record cannot establish that Claude Desktop ran or that Umber Finch was active.** The findings do not establish data collection or transmission. You can keep the app and leave settings unchanged. For updates, use the [official Claude Desktop download page](https://claude.ai/download) or your IT team’s distribution channel. If you need to preserve the current state for review, leave the original files in place before making any changes.
 
@@ -51,7 +51,7 @@ The check refuses root and mismatched real and effective user IDs. It obtains th
 | `1` | Execution or requested file creation failed. A text report may already have appeared on screen. |
 | `64` | Invalid command-line arguments. |
 
-For automation, use `--json` and check the exit status first. Version 1.3 uses the same top-level JSON fields and original French source labels in both languages. It reports 28 possible finding codes and 13 possible warning codes. Read `partial`, `warnings` and `coverage` before interpreting `findings`. Treat a missing counter as zero observations only within the sources checked.
+For automation, use `--json` and check the exit status first. Version 1.4 uses the same top-level JSON fields and original French source labels in both languages. It reports 39 possible finding codes and 14 possible warning codes. Read `partial`, `warnings` and `coverage` before interpreting `findings`. Treat a missing counter as zero observations only within the sources checked.
 
 | Field | Interpretation |
 |---|---|
@@ -79,7 +79,7 @@ The script looks for `Claude.app` and selected name variants directly under `/Ap
 | `UF_WORKER` | A selected Claude log contains the text `[umber-finch] worker forked`. |
 | `UF_OTHER` | Another file name matches the pattern for Umber Finch. |
 
-The inspector checks file names in selected locations for Claude, Claude-3p and Claude Nest, including some migrated data. It does not read the contents of the Umber Finch files or inspect application code. It reads selected logs for specific text. A log contributes at most one count per indicator, regardless of repeated lines. File names and log text do not establish that the component ran, that it collected data or that a server received a report.
+The inspector checks file names in selected locations for Claude, Claude-3p and Claude Nest, including some migrated data. It does not read the contents of the Umber Finch files and skips text searches in application resources by default. It reads selected logs for specific text. A log contributes at most one count per indicator, regardless of repeated lines. File names and log text do not establish that the component ran, that it collected data or that a server received a report.
 
 ### Web records
 
@@ -97,6 +97,41 @@ The check covers standard locations for Chrome, Chrome Beta and Canary, Chromium
 | `WEB_HISTORY`, `SITE` | History URL rows for the exact target host or for `claude.ai`, respectively. A row is not a visit count. |
 
 **Do not add these counters.** One cache entry can increment `WEB_KEY`, `WEB_PARTITION`, `WEB_RESPONSE` and `WEB_PIXEL`. Several copies can represent one exchange. A file's modification date may differ from the request date. SQL matching covers HTTP and HTTPS with an implicit or explicit default port.
+
+### Sift paths and possible titles
+
+This check looks only at the exact host `s-cdn.anthropic.com` in Chromium v5 cache keys and Firefox cache2 metadata. The script processes addresses locally and omits parameter values from all output. It does not check for titles in Safari.
+
+| Code | Observation |
+|---|---|
+| `SIFT_SCRIPT`, `SIFT_IMAGE` | The path matches `/s.js` or `/images/` followed by digits and `.gif`. |
+| `TITLE_GENERIC` | The image URL has a `t` or `%74` field containing the simple label “Claude”, ignoring case and surrounding spaces encoded as `+` or `%20`. |
+| `TITLE_FIELD` | Another nonblank value appears in the field. Other generic labels can match too. The script does not decode titles. |
+| `TITLE_2XX` | Subset of `TITLE_FIELD` with an HTTP 2xx response in the same Chromium entry. |
+
+Counters overlap. They cannot measure the number of conversations or what a recipient retained.
+
+### Glistening Summit and optional resources
+
+`GS_LOG` counts Claude logs containing `cai_glistening_summit`. Add `--resources` or `--ressources` to an output mode to check two additional files in installed copies of Claude Desktop with a recognized bundle identifier. This excludes copies in update caches.
+
+```sh
+./JMC-Privacy-Inspector.command --lang en --text --resources
+```
+
+The script reads up to 256 MiB each from `Contents/Resources/ion-dist.asar` and `Contents/Frameworks/libScripText.dylib` without extracting or running them. `GS_RESOURCE` counts files containing the same marker. `NOTICE_TEXT` counts files containing all three fragments “Anti-fraud”, “fraud evasion guide” and “bot detection”, even far apart. These checks are independent. A match cannot establish intent, execution or an effect on an assistant. Compressed or reworded text can go undetected.
+
+### ChatGPT and Codex
+
+The check covers selected Codex locations. Coverage does not extend to every version of ChatGPT. It skips checkpoint contents, Git projects and conversation archives.
+
+- `CX_LOCAL` and `CX_EVENT` count logs mentioning `turn_diff_analytics` and `codex_turn_diff_event` respectively. Each file counts at most once per indicator, even if the text comes from a command quoted in the log.
+- The script checks `.log` and `.log.N` files in `~/Library/Logs/com.openai.codex` and `~/.codex/log`, descending up to three numeric directory levels. Limits are 512 subdirectories, 1,500 files, 64 MiB per file and 512 MiB overall.
+- `CX_SNAPSHOT` counts only visible directories immediately under `~/.codex/turn-diff-snapshots/checkpoints`. A directory indicates neither its contents nor a transfer.
+
+**Declared settings.** The script recognizes simple lines in `~/.codex/config.toml` (up to 1 MiB) in the `[analytics]` and `[otel]` sections or as dotted keys at the root. It does not validate all TOML syntax. The JSON omits `preferences` if the file is absent or unreadable. When `status` is `read`, `enabled` summarizes `analytics.enabled` as `on`, `off` or `unset`. The `exporter`, `trace_exporter` and `metrics_exporter` fields summarize OpenTelemetry declarations as `none`, `custom`, `unset` or, for metrics, `statsig`. Addresses and credentials are omitted. An `unset` value means no recognized declaration was found. Detected ambiguity produces `status` of `unknown` and a `config` warning.
+
+Additional `coverage` counters include `resources_requested`, `resources`, `codex_logs`, `checkpoint_root` and `config`. They indicate whether the resource check was requested and which sources were examined. The script cannot verify network traffic, account preferences, managed policies or server-side fixes.
 
 ### Hosts file
 
@@ -117,10 +152,16 @@ SQLite queries return aggregates in read-only, `immutable` mode. Recent changes 
 | `identity`, `version`, `process`, `hosts` | App metadata, the process list or the hosts file was unavailable. |
 | `size`, `limit` | A read or traversal limit was reached. Some unsupported formats may yield no indicator. |
 
-Read limits per item are 128 MiB of log data after decompression, 16 MiB for network state, 2 MiB for a startup plist or a single cache key or metadata read, and 1 MiB for a Native Messaging manifest or the hosts file. The script processes up to 400,000 matching entries per cache directory.
+Read limits per item are 128 MiB per Claude log after decompression, 16 MiB for network state, 2 MiB for a startup plist or a single cache key or metadata read, and 1 MiB for a Native Messaging manifest or the hosts file. The script processes up to 400,000 matching entries per cache directory.
 
 ## References
 
 - [Anthropic's description of the fraud-prevention test](https://support.claude.com/en/articles/19289096-removing-a-fraud-prevention-test-from-claude) and [Desktop network requirements](https://code.claude.com/docs/en/desktop)
 - [Objective-See's independent analysis](https://objective-see.org/blog/blog_0x8B.html) and [independent marker documentation](https://github.com/LayoutXML/Umber-Finch-check#what-it-looks-for)
 - [Chromium Simple Cache entry format](https://chromium.googlesource.com/chromium/src/+/main/net/disk_cache/simple/simple_entry_format.h) and [SQLite URI options](https://www.sqlite.org/uri.html)
+- [Anthropic’s explanation of Sift](https://support.claude.com/en/articles/19350237-chat-titles-and-location-data-erroneously-shared-with-our-fraud-prevention-provider)
+- [Cache examples published by David Bellamy](https://github.com/DavidBellamy/claude-sift-beacon-evidence)
+- [Background reporting by Axios](https://www.axios.com/2027/01/01/anthropics-data-tracking-scandal-claude)
+- [Public report in the Codex repository](https://github.com/openai/codex/issues/71902)
+- [Response from Thibault Sottiaux on 𝕏](https://x.com/thsottiaux/status/2138705110570336332)
+- [Codex configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference)
