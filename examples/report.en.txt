@@ -1,6 +1,6 @@
 SYNTHETIC EXAMPLE • No Mac was scanned
 
-JMC Privacy Inspector    |    2027-01-01    |    v1.4.0
+JMC Privacy Inspector    |    2027-01-01    |    v1.5.0
 Current user • Read-only scan • No data sent by this script
 Partial scan. See the limitations at the end of this report.
 
@@ -33,7 +33,7 @@ No network connection was attempted.
 5   GLISTENING SUMMIT
   • Glistening Summit name in a resource (Applications × 1)
   • Wording consistent with an anti-fraud notice (Applications × 1)
-Application resources read · 2
+Claude resources read · 2
 A text match cannot establish intent, influence on an assistant or execution.
 
 6   CHATGPT / CODEX
@@ -48,7 +48,40 @@ Local declarations in config.toml
   • otel.metrics_exporter · none
 The active settings, account preferences and network traffic are not checked.
 
-7   SCOPE AND LIMITATIONS
+7   MCP AND EXTENSIONS
+MCP entries in config.toml · 5
+  • Local commands · 2
+  • Loopback addresses · 1
+  • Other HTTPS addresses · 1
+  • Explicitly disabled entries · 1
+  • Extensions explicitly enabled · 3
+Disabled entries are counted separately. A local command can use the network.
+No server contacted. Actual activity and plugin settings were not checked.
+
+8   CODEX LOGS • MATCHING LINES
+  • Import module mentions · 3
+  • Lines with a successful detection status · 2
+  • Lines with only zero Claude or Cursor counters · 2
+  • Turn metadata field · 1
+  • Git URL or commit field · 1
+  • Git field and MCP marker on one line · 1
+  • Git diff analytics lines with a failure flag · 1
+A detection step does not establish an import. Counts can overlap.
+Git and MCP terms on one line cannot establish a transfer.
+Selected SQLite log rows · 35
+  • Rows with a metadata field · 1
+
+9   CHATGPT / CODEX • APPLICATION FILES
+Files checked · 3
+  • Git URL or commit field · 1
+  • MCP tool call term · 1
+  • External agent import term · 1
+  • Serial number or platform UUID term · 1
+  • Windows UserAssist or serial number term · 1
+Text can come from shared code, including Windows components.
+The script never queries your hardware ID. A term alone does not establish use.
+
+10   SCOPE AND LIMITATIONS
 Chromium cache keys 120 • SQLite databases 1 • Network state files 0
 Firefox cache entries 0 • Claude logs 2
 Startup files 3 • Browser messaging files 0

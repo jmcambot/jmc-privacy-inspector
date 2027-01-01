@@ -1,6 +1,6 @@
 EXEMPLE FICTIF • Aucun Mac analysé
 
-JMC Privacy Inspector    |    2027-01-01    |    v1.4.0
+JMC Privacy Inspector    |    2027-01-01    |    v1.5.0
 Session courante • Lecture seule • Aucune transmission par le script
 Contrôle partiel. Voir les limites en fin de rapport.
 
@@ -33,7 +33,7 @@ Aucune connexion réseau n’a été tentée.
 5   GLISTENING SUMMIT
   • Nom Glistening Summit dans une ressource (Applications × 1)
   • Formulation compatible avec un avertissement antifraude (Applications × 1)
-Ressources d’application lues · 2
+Ressources de Claude lues · 2
 Un texte ne prouve ni intention, ni influence sur un assistant, ni exécution.
 
 6   CHATGPT / CODEX
@@ -48,7 +48,40 @@ Déclarations locales dans config.toml
   • otel.metrics_exporter · aucun
 Les réglages actifs, les préférences du compte et le trafic réseau ne sont pas vérifiés.
 
-7   PORTÉE ET LIMITES
+7   MCP ET EXTENSIONS
+Entrées MCP dans config.toml · 5
+  • Commandes locales · 2
+  • Adresses de ce Mac (bouclage) · 1
+  • Autres adresses HTTPS · 1
+  • Entrées explicitement désactivées · 1
+  • Extensions explicitement activées · 3
+Les entrées désactivées sont comptées à part. Une commande locale peut utiliser le réseau.
+Aucun serveur contacté. Activité réelle et réglages internes des extensions non vérifiés.
+
+8   JOURNAUX CODEX • LIGNES CORRESPONDANTES
+  • Mentions du module d’importation · 3
+  • Lignes de détection avec statut de réussite · 2
+  • Lignes avec compteurs Claude ou Cursor tous nuls · 2
+  • Champ de métadonnées de requête · 1
+  • Champ d’adresse Git ou de commit · 1
+  • Champ Git et marqueur MCP sur la même ligne · 1
+  • Lignes d’analyse des différences Git avec indicateur d’échec · 1
+Une détection ne prouve pas une importation. Les compteurs peuvent se recouper.
+Des termes Git et MCP sur une même ligne ne prouvent aucun envoi.
+Lignes SQLite sélectionnées · 35
+  • Lignes avec champ de métadonnées · 1
+
+9   CHATGPT / CODEX • FICHIERS DE L’APPLICATION
+Fichiers examinés · 3
+  • Champ d’adresse Git ou de commit · 1
+  • Terme d’appel d’outil MCP · 1
+  • Terme d’importation depuis un autre assistant · 1
+  • Référence à un numéro de série ou à un UUID de plateforme · 1
+  • Terme Windows lié à UserAssist ou au numéro de série · 1
+Le texte peut provenir de code partagé, y compris de composants Windows.
+Le script ne demande aucun identifiant matériel. Un terme seul ne prouve aucun usage.
+
+10   PORTÉE ET LIMITES
 Clés Chromium 120 • Bases SQLite 1 • Fichiers d’état réseau 0
 Entrées Firefox 0 • Journaux de Claude 2
 Fichiers de démarrage 3 • Fichiers de liaison 0

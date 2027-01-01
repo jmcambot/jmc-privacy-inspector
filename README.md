@@ -2,36 +2,37 @@
 
 *for macOS*　 ·　 **English** · [Français](README.fr.md)　 |　 [Sample report](examples/report.en.txt) · [Source code](JMC-Privacy-Inspector.command) · [Technical reference](docs/technical.en.md)
 
-![macOS · Perl 5 · English and French · 96 tests with synthetic data · No uploads · MIT](docs/status.en.svg)
+![macOS · Perl 5 · English and French · 128 tests with synthetic data · No uploads · MIT](docs/status.en.svg)
 
 **What traces of Claude and Codex remain on my Mac?** I wrote this tool to see what my Mac keeps after I update or remove an app.
 
 **The check runs in read-only mode.** It contacts no servers, changes no settings and deletes nothing. You can read the results in Terminal and quit without saving them.
 
-## What version 1.4.0 checks
+## What’s new in 1.5.0
 
-- **Claude Desktop** · App versions, file names associated with Umber Finch and mentions of Glistening Summit in selected logs.
-- **Sift and web records** · References to `s-cdn.anthropic.com` and, in supported caches, a field that may contain a title. The report omits its value.
-- **ChatGPT and Codex** · Two Git diff markers in Codex logs, checkpoint folders and local telemetry settings. The check leaves your projects and conversations unopened.
+- **MCP connections** · Which commands and addresses does Codex list for access to external tools? The report counts them by type, omitting names and addresses.
+- **Claude and Cursor** · Selected Codex logs may record a search for settings to import. The report distinguishes zero counts from positive ones.
+- **Git metadata and hardware identifiers** · The script looks for field names. It leaves your Git repositories unopened and never asks your Mac for its serial number.
 
-A local record cannot tell you what a server received or retained.
+The checks for Claude Desktop, Umber Finch, Glistening Summit, Sift web cache entries and Codex telemetry settings remain available.
 
 ## Reading the results
 
-The [fictional report](examples/report.en.txt) illustrates the extended check. Each observation answers a different question.
+The [fictional report](examples/report.en.txt) shows both optional checks. Counts may overlap.
 
 | Observation | What it tells you |
 | --- | --- |
-| A file named `umber-finch.json` | The name alone cannot show whether a program ran. |
-| A `t` field in a cached image URL | This field can hold a title or a generic label. |
-| A mention of `turn_diff_analytics` | A log contains this text. It cannot confirm a transfer. |
-| `analytics.enabled` set to off | This is a local declaration. The active setting remains unknown. |
+| A local MCP command | The command itself may contact a remote service. |
+| Successful discovery step | The log records a search. Whether an import took place remains unknown. |
+| Git and MCP fields on one line | Logs can quote commands. The line alone cannot confirm a transfer. |
+| A serial number term in an application | It may come from a component shared across operating systems. |
+| Possible title field in a Sift URL | This could be a generic label. The value stays hidden. |
 
 ## Run the check
 
-**[Download version 1.4.0 (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.4.0/jmc-privacy-inspector-1.4.0.zip)** · [SHA-256 checksum](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.4.0/jmc-privacy-inspector-1.4.0.zip.sha256)
+**[Download version 1.5.0 (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.5.0/jmc-privacy-inspector-1.5.0.zip)** · [SHA-256 checksum](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.5.0/jmc-privacy-inspector-1.5.0.zip.sha256)
 
-1. Unzip the download and open **jmc-privacy-inspector-1.4.0**. The [plain-text script](JMC-Privacy-Inspector.command) is unsigned and has not been notarized. On a work Mac, follow your IT team’s guidance.
+1. Unzip the download and open **jmc-privacy-inspector-1.5.0**. The [plain-text script](JMC-Privacy-Inspector.command) is unsigned and has not been notarized. On a work Mac, follow your IT team’s guidance.
 2. Double-click **JMC-Privacy-Inspector.command**. If macOS prevents it from opening, keep the protections enabled and have the file checked. You can decline requests for access to protected data.
 3. Read the results in Terminal, especially **Scope and limitations**. You can leave browsers open. Reading large caches may take a few minutes.
 
@@ -56,7 +57,18 @@ The script uses the Perl interpreter included with macOS (`/usr/bin/perl`) and [
 
 Language selection is automatic unless you specify `--lang`. JSON keys are the same in both languages. Only **R**, `--report` or `--rapport` creates a report.
 
-**Optional check** · In Terminal, add `--resources` to look for notice wording and a Glistening Summit marker in two Claude Desktop resources. The script never runs them. A match cannot establish the author’s intent or any effect on an assistant.
+### Two optional checks
+
+Double-clicking leaves both off. They can add time to the check.
+
+- `--resources` looks for terms in selected Claude Desktop, ChatGPT and Codex files without running them.
+- `--log-db` adds counts from the local Codex log database. Conversation archives remain excluded.
+
+To include both and display the results without saving them, run this command.
+
+```sh
+./JMC-Privacy-Inspector.command --lang en --text --resources --log-db
+```
 
 ## Your data
 

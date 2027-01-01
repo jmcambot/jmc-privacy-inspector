@@ -187,6 +187,248 @@ class ScanTests(unittest.TestCase):
         con.commit()
         return con
 
+    def config15(self, text):
+        put(self.home / ".codex/config.toml", text)
+        return self.audit()
+
+    def test_inventory_anonymous(self):
+        r = self.config15(f'[mcp_servers."{PRIVATE}.demo"]\ncommand="{PRIVATE}"\n'
+                          f'args=["https://{PRIVATE}"]\n[mcp_servers.b]\nurl="https://example.org/{PRIVATE}"\n'
+                          f'[mcp_servers.b.env]\ncommand="{PRIVATE}"\n[plugins."{PRIVATE}@market"]\nenabled=true\n')
+        self.assertEqual(r["coverage"]["mcp_entries"], 2)
+        self.assertEqual(set(r["findings"]), {"MCP_PROCESS","MCP_HTTPS","PLUGIN_ON"})
+
+    def test_mcp_off_separate(self):
+        r = self.config15('[mcp_servers.example]\nurl="https://example.org"\nenabled=false # comment')
+        self.assertEqual(set(r["findings"]), {"MCP_OFF"})
+
+    def test_mcp_loopback_literals(self):
+        r = self.config15(''.join(f'[mcp_servers.s{i}]\nurl="http://{h}:8888/mcp"\n'
+                          for i,h in enumerate(["localhost","127.0.0.9","[::1]","[::ffff:127.0.0.1]"])))
+        self.assertEqual(r["findings"]["MCP_LOOP"], {"ChatGPT / Codex":4})
+
+    def test_mcp_similar_domain_not_loopback(self):
+        r = self.config15('mcp_servers.a.url="http://localhost.example.org"\n'
+                          'mcp_servers.b.url="https://127.0.0.1.example.org"')
+        self.assertEqual(set(r["findings"]), {"MCP_HTTP","MCP_HTTPS"})
+
+    def test_mcp_ambiguous_endpoint(self):
+        for addr in ('https://localhost@example.org', 'https://$HOST/path', 'http://example.org:70000', 'file:///path'):
+            r=self.config15(f'[mcp_servers.a]\nurl="{addr}"')
+            self.assertEqual(set(r["findings"]), {"MCP_UNKNOWN"})
+            self.assertEqual(r["partial"], 1)
+
+    def test_mcp_duplicate_entries(self):
+        r=self.config15('[mcp_servers.a]\ncommand="x"\n[mcp_servers."a"]\nenabled=false')
+        self.assertNotIn("inventory", r["coverage"])
+        self.assertIn("inventory", r["warnings"])
+
+    def test_mcp_root_table_and_profile(self):
+        r=self.config15("[mcp_servers]\na.command='a'\na.enabled=false\n[profiles.x.mcp_servers.b]\nurl='http://elsewhere'")
+        self.assertEqual(set(r["findings"]), {"MCP_OFF"})
+
+    def test_mcp_missing_vs_empty(self):
+        self.assertNotIn("inventory",self.audit()["coverage"])
+        self.assertEqual(self.config15("# no servers")["coverage"]["inventory"],1)
+
+    def test_mcp_multiline_text_excluded(self):
+        r=self.config15('text="""\n[mcp_servers.a]\nurl="http://example.org"\n"""')
+        self.assertNotIn("inventory",r["coverage"])
+        self.assertFalse(r["findings"])
+
+    def test_mcp_conflicting_transport(self):
+        r=self.config15('[mcp_servers.a]\ncommand="x"\nurl="https://localhost"')
+        self.assertIn("MCP_UNKNOWN",r["findings"])
+
+    def log15(self, text):
+        put(self.home / "Library/Logs/com.openai.codex/2027/01/01/example.log",text)
+        return self.audit()
+
+    def test_external_import_groups(self):
+        r=self.log15('[external-agent-import] detect finished status=success claudeSessionCount=0 cursorCount=0\n'
+                     'external_agent_import_detect status=success claudeCount=0 cursorCount=2\n'
+                     '[external-agent-import] finished count=0 '+PRIVATE)
+        self.assertEqual({k:sum(v.values()) for k,v in r["findings"].items()},
+                         dict(IMP_LINE=3,IMP_OK=2,IMP_ZERO=1,IMP_POS=1))
+
+    def test_import_marker_only(self):
+        r=self.log15('external-agent-import error '+PRIVATE)
+        self.assertEqual(set(r["findings"]),{"IMP_LINE"})
+
+    def test_mcp_and_git_distinct_lines(self):
+        r=self.log15('tools/call x-codex-turn-metadata\nassociated_remote_urls='+PRIVATE+'\ninstallation_id='+PRIVATE)
+        self.assertEqual(set(r["findings"]),{"LOG_META","LOG_GIT","LOG_ID"})
+
+    def test_mcp_and_git_same_line_cross_chunk(self):
+        r=self.log15('tools/call '+'x'*(256*1024-15)+' latest_git_commit_hash='+PRIVATE)
+        self.assertEqual(r["findings"]["LOG_PAIR"], {"ChatGPT / Codex":1})
+
+    def test_log_hardware_names_only(self):
+        r=self.log15("IOPlatformSerialNumber="+PRIVATE+" IOPlatformUUID\nDeviceCheck-attestation\nGet-UserAssistEntries")
+        self.assertEqual(set(r["findings"]),{"LOG_HW","LOG_WIN","LOG_ATTEST"})
+
+    def test_line_length_limit(self):
+        r=self.log15("mcp "+("x"*1048577)+" associated_remote_urls\ninstallation_id")
+        self.assertIn("size",r["warnings"])
+        self.assertEqual(set(r["findings"]),{"LOG_ID"})
+
+    def test_failure_flag_and_file_unit(self):
+        r=self.log15("turn_diff_analytics success=false\nturn_diff_analytics success=true\n")
+        self.assertEqual({k:sum(v.values()) for k,v in r["findings"].items()},dict(LOG_DIFF_FAIL=1,CX_LOCAL=1))
+
+    def test_windows_filename_never_opened(self):
+        put(self.support/"Codex/user-assist.json", PRIVATE)
+        self.assertIn("WIN_FILE", self.audit(PERL_CHECK.replace("print JSON",r'''
+no warnings "redefine";
+my $rd=\&main::reader;
+local *main::reader=sub {die if $_[0]=~/user-assist/;return $rd->(@_);};
+print JSON'''))["findings"])
+
+    def make15app(self, app="ChatGPT",bid="com.openai.codex"):
+        base=self.root/"Applications"/(app+".app")/"Contents"
+        put(base/"Info.plist",plistlib.dumps(dict(CFBundleIdentifier=bid)))
+        put(base/"Resources/app.asar","external-agent-import Get-UserAssistEntries --analytics-default-enabled "+PRIVATE)
+        put(base/"Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+            "x-codex-turn-metadata tools/call latest_git_commit_hash associated_remote_urls installation_id turn_diff_analytics")
+        put(base/"Frameworks/Codex Framework.framework/Versions/1.2.3/Codex Framework",
+            "IOPlatformUUID attestation IOPlatformSerialNumber "+PRIVATE)
+        return base
+
+    def test_openai_bundle_optional(self):
+        self.make15app()
+        self.assertNotIn("codex_resources",self.audit()["coverage"])
+        r=self.resource_scan()
+        self.assertEqual(r["coverage"]["codex_resources"],3)
+        self.assertEqual(set(r["findings"]),{"RES_HW","RES_IMPORT","RES_ATTEST","RES_DEFAULT","RES_WIN","RES_MCP",
+                                             "RES_GIT","RES_ID","RES_DIFF","RES_META"})
+        self.assertEqual(r["findings"]["RES_GIT"],{"ChatGPT / Codex":1})
+
+    def test_openai_unrecognized_identity(self):
+        self.make15app(bid="com.openai.codex.invalid")
+        r=self.resource_scan()
+        self.assertIn("identity",r["warnings"])
+        self.assertFalse(r["findings"])
+
+    def test_openai_resource_symlink(self):
+        base=self.make15app("Codex")
+        (base/"Resources/codex").symlink_to(put(self.root/"unrelated",PRIVATE))
+        r=self.resource_scan()
+        self.assertIn("symlink",r["warnings"])
+        self.assertEqual(r["coverage"]["codex_resources"],3)
+
+    def db15(self):
+        return self.audit(PERL_CHECK.replace("print JSON", "local $main::logdb=1; print JSON"))
+
+    def dbfixture(self):
+        f=self.home/".codex/logs_2.sqlite"
+        f.parent.mkdir(exist_ok=True)
+        conn=sqlite3.connect(f)
+        conn.execute("CREATE TABLE logs (target TEXT,feedback_log_body TEXT)")
+        conn.executemany("INSERT INTO logs VALUES (?,?)",[
+            ("mcp","associated_remote_urls x-codex-turn-metadata "+PRIVATE),
+            ("telemetry","IOPlatformUUID external_agent_import turn_diff_analytics "+PRIVATE),
+            ("unrelated","installation_id "+PRIVATE)])
+        conn.commit()
+        conn.close()
+        return f
+
+    def test_log_db_only_opt_in(self):
+        self.dbfixture()
+        self.assertFalse(self.audit()["findings"])
+        r=self.db15()
+        self.assertEqual(r["coverage"]["log_rows"],2)
+        self.assertEqual(set(r["findings"]),{"DB_META","DB_PAIR","DB_IMPORT","DB_HW","DB_DIFF"})
+        self.assertEqual(sum(r["findings"]["DB_META"].values()),1)
+
+    def test_log_db_absent(self):
+        r=self.db15()
+        self.assertIn("log_db_requested",r["coverage"])
+        self.assertNotIn("log_db",r["coverage"])
+
+    def test_log_db_wal_warning(self):
+        put(Path(str(self.dbfixture())+"-wal"),PRIVATE)
+        self.assertIn("wal", self.db15()["warnings"])
+
+    def test_log_db_unsupported_schema(self):
+        put(self.home/".codex/logs_2.sqlite",PRIVATE)
+        self.assertIn("sqlite",self.db15()["warnings"])
+
+    def test_log_db_symlink(self):
+        put(self.home/".codex/normal",PRIVATE)
+        (self.home/".codex/logs_2.sqlite").symlink_to(self.home/".codex/normal")
+        self.assertIn("symlink", self.db15()["warnings"])
+
+    def test_incomplete_log_database_without_altering_config(self):
+        put(self.home/".codex/logs_2.sqlite",PRIVATE)
+        put(self.home/".codex/config.toml",'[analytics]\nenabled=false')
+        r=self.db15()
+        self.assertIn("sqlite",r["warnings"])
+        self.assertEqual(r["preferences"]["enabled"],"off")
+
+    def test_scopes_and_plugin_defaults(self):
+        r=self.config15('[plugins.example]\nenabled=false\n[plugins.other]\nname="sample"\n'
+                        '[mcp_servers."example.org"]\ncommand="test"\n[mcp_servers."example.org".env]\nenabled="false"')
+        self.assertEqual(set(r["findings"]),{"MCP_PROCESS"})
+
+    def test_both_modes_mask_values_in_text_and_json(self):
+        self.make15app()
+        self.dbfixture()
+        put(self.home/".codex/config.toml",f'[mcp_servers."{PRIVATE}"]\nurl="https://example.org/{PRIVATE}"')
+        put(self.home/".codex/log/test.log",f'IOPlatformUUID={PRIVATE}\nMCP associated_remote_urls={PRIVATE}')
+        runner=r'''
+require "./JMC-Privacy-Inspector.command";
+local $main::logdb=1;
+local $main::resources=1;
+my $r=audit($ARGV[0],$ARGV[1],1);
+for my $lang ("fr","en") {
+    local $main::lang=$lang;
+    my $text=report($r);
+    die "Unsafe or incomplete report" if $text =~ /SYNTHETIC_CANARY|example\.org|HASH\(|ARRAY\(/ || $text !~ /MCP/;
+}
+print JSON::PP->new->utf8->encode($r);
+'''
+        r=self.audit(runner)
+        self.assertIn("LOG_PAIR",r["findings"])
+        self.assertIn("DB_PAIR",r["findings"])
+        self.assertIn("RES_GIT",r["findings"])
+
+    def test_no_inspection_of_mcp_software(self):
+        put(self.home/".codex/config.toml",'[mcp_servers.local]\ncommand="run-secret"\nargs=["-x"]')
+        put(self.home/".codex/plugins/example/config.toml",PRIVATE)
+        harness=r'''
+require "./JMC-Privacy-Inspector.command";
+no warnings "redefine";
+my $rd=\&main::reader;
+local *main::reader=sub {die if $_[0]=~/plugins|run-secret/;return $rd->(@_);};
+local *main::tool=sub {die "Unexpected invocation"};
+print JSON::PP->new->utf8->encode(audit($ARGV[0],$ARGV[1],1));
+'''
+        self.assertIn("MCP_PROCESS",self.audit(harness)["findings"])
+
+    def test_duplicated_log_flag_is_invalid(self):
+        harness=r'''
+require "./JMC-Privacy-Inspector.command";
+no warnings "redefine";
+local *main::audit=sub {die "Real scan"};
+@ARGV=("--lang","fr","--log-db","--base-journaux","--json");
+exit main();
+'''
+        r=subprocess.run(["/usr/bin/perl","-T","-e",harness],cwd=PROJECT,capture_output=True)
+        self.assertEqual(r.returncode,64)
+        self.assertIn(b"--base-journaux",r.stderr)
+
+    def test_two_independent_flags(self):
+        harness=r'''
+require "./JMC-Privacy-Inspector.command";
+no warnings "redefine";
+local *main::audit=sub {die "Real scan"};
+@ARGV=("--lang","en","--ressources","--log-db","--help");
+exit main();
+'''
+        r=subprocess.run(["/usr/bin/perl","-T","-e",harness],cwd=PROJECT,capture_output=True,check=True)
+        self.assertIn(b"--log-db",r.stdout)
+        self.assertIn(b"--resources",r.stdout)
+
     def test_sift_endpoints_are_separate(self):
         for url in (ORIGIN + "/s.js?ver=1", ORIGIN + "/images/99.gif?test=true",
                     ORIGIN + "/s.js.txt", ORIGIN + "/sub/images/99.gif?t=x"):

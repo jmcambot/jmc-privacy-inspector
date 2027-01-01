@@ -2,36 +2,37 @@
 
 *pour macOS*　 ·　 [English](README.md) · **Français**　 |　 [Exemple de rapport](examples/report.fr.txt) · [Code source](JMC-Privacy-Inspector.command) · [Fiche technique](docs/technical.fr.md)
 
-![macOS · Perl 5 · Français et anglais · 96 tests sur données fictives · Sans envoi · MIT](docs/status.fr.svg)
+![macOS · Perl 5 · Français et anglais · 128 tests sur données fictives · Sans envoi · MIT](docs/status.fr.svg)
 
 **Quelles traces de Claude et de Codex restent sur mon Mac ?** J’ai créé cet outil pour voir ce que mon Mac conserve après une mise à jour ou une désinstallation.
 
 **Le diagnostic s’exécute en lecture seule.** Il ne contacte aucun serveur, ne modifie aucun réglage et ne supprime rien. Vous pouvez lire le résultat dans Terminal et quitter sans l’enregistrer.
 
-## Ce que vérifie la version 1.4.0
+## Les nouveautés de la version 1.5.0
 
-- **Claude Desktop** · Versions, noms de fichiers associés à Umber Finch et mentions de Glistening Summit dans certains journaux.
-- **Sift et données web** · Références à `s-cdn.anthropic.com` et, dans certains caches, présence d’un champ pouvant contenir un titre. Sa valeur reste masquée.
-- **ChatGPT et Codex** · Mentions de deux marqueurs liés aux modifications Git dans les journaux de Codex, dossiers de points de contrôle et réglages locaux de télémétrie. Le diagnostic ne consulte ni vos projets ni vos conversations.
+- **Connexions MCP** · Quelles commandes et adresses sont déclarées dans Codex pour accéder à des outils externes ? Le rapport les compte par type, sans afficher les noms ni les adresses.
+- **Claude et Cursor** · Certains journaux de Codex indiquent si une recherche de réglages à importer a eu lieu. Le rapport distingue les compteurs nuls des compteurs positifs.
+- **Métadonnées Git et identifiants matériels** · Le script recherche des noms de champs. Il ne consulte pas vos dépôts Git et ne demande jamais son numéro de série au Mac.
 
-Une trace locale ne permet pas de savoir ce qu’un serveur a reçu ou conservé.
+Les contrôles de Claude Desktop, d’Umber Finch, de Glistening Summit, des caches web associés à Sift et des réglages de télémétrie de Codex restent disponibles.
 
 ## Lire un résultat
 
-Le [rapport fictif](examples/report.fr.txt) illustre le contrôle étendu. Chaque ligne répond à une question distincte.
+Le [rapport fictif](examples/report.fr.txt) montre les deux contrôles facultatifs. Les compteurs peuvent se recouper.
 
 | Observation | Comment l’interpréter |
 | --- | --- |
-| Fichier nommé `umber-finch.json` | Le nom seul ne prouve aucune exécution. |
-| Champ `t` dans une adresse d’image en cache | Ce champ peut contenir un titre ou un libellé générique. |
-| Mention de `turn_diff_analytics` | Un journal contient ce texte. Il ne prouve aucun transfert. |
-| `analytics.enabled` désactivé | Le fichier local contient ce réglage. Son application effective reste à vérifier. |
+| Une commande MCP locale | Elle peut elle-même joindre un service distant. |
+| Détection terminée avec succès | Le journal décrit une étape de recherche. Une importation reste à établir. |
+| Champs Git et MCP sur une même ligne | Un journal peut aussi citer une commande. La ligne ne prouve aucun envoi. |
+| Terme lié au numéro de série dans une application | Il peut provenir d’un composant partagé entre plusieurs systèmes. |
+| Champ de titre possible dans une adresse Sift | Un libellé générique est possible. Le rapport masque sa valeur. |
 
 ## Lancer le diagnostic
 
-**[Télécharger le ZIP 1.4.0](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.4.0/jmc-privacy-inspector-1.4.0.zip)** · [Empreinte SHA-256](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.4.0/jmc-privacy-inspector-1.4.0.zip.sha256)
+**[Télécharger le ZIP 1.5.0](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.5.0/jmc-privacy-inspector-1.5.0.zip)** · [Empreinte SHA-256](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.5.0/jmc-privacy-inspector-1.5.0.zip.sha256)
 
-1. Décompressez le ZIP et ouvrez le dossier **jmc-privacy-inspector-1.4.0**. Le [script en texte clair](JMC-Privacy-Inspector.command) est sans signature ni notarisation. Sur un Mac professionnel, suivez les consignes du service informatique.
+1. Décompressez le ZIP et ouvrez le dossier **jmc-privacy-inspector-1.5.0**. Le [script en texte clair](JMC-Privacy-Inspector.command) est sans signature ni notarisation. Sur un Mac professionnel, suivez les consignes du service informatique.
 2. Double-cliquez sur **JMC-Privacy-Inspector.command**. Si macOS empêche l’ouverture, gardez ses protections actives et faites vérifier le fichier. Vous pouvez refuser l’accès aux données protégées.
 3. Lisez le résultat dans Terminal, en particulier la rubrique **Portée et limites**. Vous pouvez laisser les navigateurs ouverts. La lecture des caches peut prendre quelques minutes.
 
@@ -56,7 +57,18 @@ Le script utilise le Perl de macOS (`/usr/bin/perl`) et des [outils système](do
 
 La langue est choisie automatiquement, sauf si vous utilisez `--lang`. Les clés JSON restent les mêmes dans les deux langues. Seuls **R**, `--rapport` ou `--report` créent un rapport.
 
-**Option facultative** · Dans Terminal, ajoutez `--ressources` pour chercher des formulations d’avertissement et un marqueur Glistening Summit dans deux ressources de Claude Desktop. Le script ne les exécute pas. Une correspondance ne permet de déduire ni l’intention de l’auteur ni un effet sur un assistant.
+### Deux contrôles facultatifs
+
+Le double-clic les laisse désactivés. Leur lecture peut prendre plus de temps.
+
+- `--ressources` recherche des termes dans certains fichiers de Claude Desktop, de ChatGPT et de Codex. Le script ne les exécute pas.
+- `--base-journaux` ajoute des comptages dans la base locale de journaux de Codex. Les archives de conversations restent exclues.
+
+Pour inclure les deux et afficher le résultat sans l’enregistrer, utilisez cette commande.
+
+```sh
+./JMC-Privacy-Inspector.command --lang fr --texte --ressources --base-journaux
+```
 
 ## Vos données
 

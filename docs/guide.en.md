@@ -1,6 +1,6 @@
 # JMC Privacy Inspector · Optional guide
 
-**Version 1.4.0** *for macOS* · [Overview](../README.md) · [Technical reference](technical.en.md) · [Guide en français](guide.fr.md)
+**Version 1.5.0** *for macOS* · [Overview](../README.md) · [Technical reference](technical.en.md) · [Guide en français](guide.fr.md)
 
 **You can keep Claude Desktop and leave your settings unchanged.** This guide explains the five topics in menu **G**. Each topic is optional. Reading it makes no changes. The inspector does not install updates, clear data or remove applications.
 
@@ -8,7 +8,7 @@ If you need to preserve the current state of the Mac for review, leave the app, 
 
 ## 1. Keep Claude Desktop and check its version
 
-**Glistening Summit.** A log entry can remain after an update. To look for a marker and notice wording in two Claude Desktop resources as well, add `--resources` in Terminal. This optional step can take longer. It cannot establish whether the text influenced an assistant.
+**Glistening Summit.** A log entry can remain after an update. To look for a marker and notice wording in two Claude Desktop resources as well, add `--resources` in Terminal. The option also checks selected ChatGPT and Codex files and can take longer. It cannot establish whether the text influenced an assistant.
 
 **For updates, use the [official Claude Desktop download page](https://claude.ai/download)** or the version provided by your IT team. If the app is already open, you can check **Claude → About Claude**. The report may also list versions from cached updates or copies whose identity could not be verified.
 
@@ -47,6 +47,12 @@ If you choose to remove specific entries, review the selection before confirming
 If you accept that clearing the cache in Chrome or Firefox may affect multiple sites, open the dialog for deleting browsing data and select only cached files. Cancel if you are unsure what else will be affected.
 
 ## 3. Permissions, login items and extensions
+
+**MCP and extensions.** MCP lets an assistant use tools. The check reads declarations in the main Codex file. A command may start a local program that uses the network. A loopback address refers to this Mac. Other addresses may point to internal services. No server is queried. An enabled plugin may provide its own tools. The script leaves plugin code unopened.
+
+**Interpreting records.** A search for settings available to import from Claude or Cursor can finish without copying data. A positive counter may merit a private review. Keep logs out of public discussions. Git, MCP and hardware field names may appear in quoted text or a component shared across platforms.
+
+**Two optional reads.** In Terminal, add `--resources` for selected application files or `--log-db` for counts from the Codex log database. The two options work together. You can also omit both and leave your applications open.
 
 **ChatGPT and Codex.** An unspecified setting means the script found no recognized declaration in the local file. The check cannot verify effective settings. It counts checkpoint folders without opening their contents. No restart or settings change is required. Keep your configuration and logs private.
 

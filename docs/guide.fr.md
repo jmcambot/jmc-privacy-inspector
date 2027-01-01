@@ -1,6 +1,6 @@
 # JMC Privacy Inspector · Guide facultatif
 
-**Version 1.4.0** *pour macOS* · [Présentation](../README.fr.md) · [Fiche technique](technical.fr.md) · [English guide](guide.en.md)
+**Version 1.5.0** *pour macOS* · [Présentation](../README.fr.md) · [Fiche technique](technical.fr.md) · [English guide](guide.en.md)
 
 **Vous pouvez conserver Claude Desktop et ne rien changer à vos réglages.** Ce guide reprend les cinq rubriques du menu **G**. Leur consultation est facultative et ne déclenche aucune action. L’outil n’installe aucune mise à jour, n’efface aucune donnée et ne désinstalle aucune application.
 
@@ -8,7 +8,7 @@ Si vous devez préserver l’état du Mac pour un examen, laissez l’applicatio
 
 ## 1. Conserver Claude Desktop et vérifier sa version
 
-**Glistening Summit.** Une mention dans un journal peut subsister après une mise à jour. Pour rechercher aussi un marqueur et des formulations d’avertissement dans deux ressources de Claude Desktop, ajoutez `--ressources` dans Terminal. Cette étape facultative peut prolonger la lecture. Elle ne permet pas de savoir si un texte a influencé un assistant.
+**Glistening Summit.** Une mention dans un journal peut subsister après une mise à jour. Pour rechercher aussi un marqueur et des formulations d’avertissement dans deux ressources de Claude Desktop, ajoutez `--ressources` dans Terminal. Cette option examine également certains fichiers de ChatGPT et de Codex. Elle peut prolonger la lecture. Elle ne permet pas de savoir si un texte a influencé un assistant.
 
 **Pour les mises à jour, privilégiez la [page officielle de téléchargement de Claude Desktop](https://claude.ai/download)** ou la version proposée par votre service informatique. Si l’application est déjà ouverte, vous pouvez consulter **Claude → À propos de Claude**. Le rapport peut aussi afficher les versions de copies en cache ou dont l’identité reste à confirmer.
 
@@ -47,6 +47,12 @@ Si vous choisissez de retirer certaines entrées, vérifiez la sélection avant 
 Si vous acceptez qu’un vidage du cache touche plusieurs sites dans Chrome ou Firefox, ouvrez la boîte de suppression des données de navigation et cochez uniquement les fichiers en cache. En cas de doute sur la portée, annulez.
 
 ## 3. Autorisations, démarrage et extensions
+
+**MCP et extensions.** MCP permet à un assistant d’utiliser des outils. Le diagnostic lit les déclarations du fichier principal de Codex. Une commande peut démarrer un programme local qui utilise le réseau. Une adresse de bouclage désigne ce Mac. Une autre adresse peut correspondre à un service interne. Aucun serveur n’est interrogé. Une extension activée peut proposer ses propres outils. Le script ne consulte pas le code des extensions.
+
+**Interpréter les traces.** La recherche de réglages que l’on pourrait importer depuis Claude ou Cursor peut se terminer sans copier de données. Une ligne avec un compteur positif mérite d’être examinée localement. Évitez de publier le journal. Les noms de champs Git, MCP et matériels peuvent figurer dans du texte cité ou dans un composant commun à plusieurs plateformes.
+
+**Deux lectures au choix.** Dans Terminal, ajoutez `--ressources` pour examiner certains fichiers des applications ou `--base-journaux` pour obtenir les compteurs de la base de journaux de Codex. Les deux options fonctionnent ensemble. Vous pouvez aussi les omettre et garder les applications ouvertes.
 
 **ChatGPT et Codex.** Un réglage « non précisé » signifie que le script n’a trouvé aucune déclaration reconnue dans le fichier local. Le diagnostic ne vérifie pas les réglages effectifs. Il compte les dossiers de points de contrôle sans en ouvrir le contenu. Aucun redémarrage ni changement de configuration n’est nécessaire. Gardez les journaux et la configuration pour vous.
 

@@ -14,7 +14,7 @@ BEGIN {
     $ENV{PATH}='/usr/bin:/bin:/usr/sbin:/sbin';
     delete @ENV{qw(IFS CDPATH ENV BASH_ENV PERL5OPT PERL5LIB PERLLIB SQLITE_HISTORY)};
 }
-use constant VERSION_DIAG => '1.4.0';
+use constant VERSION_DIAG => '1.5.0';
 my $host = 's-cdn.anthropic.com';
 my $origin = qr{\Ahttps?://s-cdn\.anthropic\.com\.?(?::[0-9]{1,5})?(?:[/?#]|\z)}i;
 my $magic = pack('H*','305c72a71b6dfbfc');
@@ -22,6 +22,7 @@ my $endmagic = pack('H*','d8410d97456ffaf4');
 my $MiB = 1024*1024;
 our ($R,$src,$root,$home,$lib,$fake,$interactive,%dirs,%visited);
 our $resources=0;
+our $logdb=0;
 our $lang='en';
 sub msg { return $lang eq 'fr' ? $_[1] : $_[0]; }
 
@@ -39,6 +40,41 @@ sub source_name {
 }
 
 my %labels=(
+    MCP_PROCESS => ['Local commands', 'Commandes locales'],
+    MCP_LOOP => ['Loopback addresses', 'Adresses de ce Mac (bouclage)'],
+    MCP_HTTPS => ['Other HTTPS addresses', 'Autres adresses HTTPS'],
+    MCP_HTTP => ['Other HTTP addresses', 'Autres adresses HTTP'],
+    MCP_OFF => ['Explicitly disabled entries', 'Entrées explicitement désactivées'],
+    MCP_UNKNOWN => ['Unclassified entries', 'Entrées non classées'],
+    PLUGIN_ON => ['Extensions explicitly enabled', 'Extensions explicitement activées'],
+    IMP_LINE => ['Import module mentions', 'Mentions du module d’importation'],
+    IMP_OK => ['Lines with a successful detection status', 'Lignes de détection avec statut de réussite'],
+    IMP_ZERO => ['Lines with only zero Claude or Cursor counters', 'Lignes avec compteurs Claude ou Cursor tous nuls'],
+    IMP_POS => ['Lines with a positive Claude or Cursor counter', 'Lignes avec un compteur Claude ou Cursor positif'],
+    LOG_META => ['Turn metadata field', 'Champ de métadonnées de requête'],
+    LOG_GIT => ['Git URL or commit field', 'Champ d’adresse Git ou de commit'],
+    LOG_PAIR => ['Git field and MCP marker on one line', 'Champ Git et marqueur MCP sur la même ligne'],
+    LOG_ID => ['Installation ID field', 'Champ d’identifiant d’installation'],
+    LOG_HW => ['Hardware identifier term', 'Terme lié à un identifiant matériel'],
+    LOG_ATTEST => ['Attestation term', 'Terme d’attestation'],
+    LOG_WIN => ['Windows UserAssist or serial number term', 'Terme Windows lié à UserAssist ou au numéro de série'],
+    LOG_DIFF_FAIL => ['Git diff analytics lines with a failure flag', 'Lignes d’analyse des différences Git avec indicateur d’échec'],
+    WIN_FILE => ['File named user-assist.json', 'Fichier nommé user-assist.json'],
+    RES_META => ['Turn metadata field', 'Champ de métadonnées de requête'],
+    RES_GIT => ['Git URL or commit field', 'Champ d’adresse Git ou de commit'],
+    RES_MCP => ['MCP tool call term', 'Terme d’appel d’outil MCP'],
+    RES_ID => ['Installation ID field', 'Champ d’identifiant d’installation'],
+    RES_IMPORT => ['External agent import term', 'Terme d’importation depuis un autre assistant'],
+    RES_HW => ['Serial number or platform UUID term', 'Référence à un numéro de série ou à un UUID de plateforme'],
+    RES_ATTEST => ['Attestation term', 'Terme d’attestation'],
+    RES_WIN => ['Windows UserAssist or serial number term', 'Terme Windows lié à UserAssist ou au numéro de série'],
+    RES_DEFAULT => ['Analytics default option', 'Option de statistiques par défaut'],
+    RES_DIFF => ['Git diff analytics term', 'Terme d’analyse des différences Git'],
+    DB_META => ['Rows with a metadata field', 'Lignes avec champ de métadonnées'],
+    DB_PAIR => ['MCP rows with a Git field', 'Lignes MCP avec champ Git'],
+    DB_IMPORT => ['Rows mentioning the import module', 'Lignes mentionnant le module d’importation'],
+    DB_HW => ['Rows mentioning hardware identifiers', 'Lignes mentionnant des identifiants matériels'],
+    DB_DIFF => ['Rows with a Git diff analytics term', 'Lignes avec terme d’analyse des différences Git'],
     SIFT_SCRIPT => ['Cached address matching the Sift script path', 'Adresse en cache correspondant au chemin du script Sift'],
     SIFT_IMAGE => ['Cached address matching a Sift image path', 'Adresse en cache correspondant au chemin d’une image Sift'],
     TITLE_FIELD => ['Possible title in a cached Sift URL (value omitted)', 'Titre possible dans une adresse Sift en cache (valeur masquée)'],
@@ -104,6 +140,7 @@ my %labels=(
         'Autre redirection dans hosts, à examiner'],
 );
 my %reasons=(
+    inventory => ['MCP or plugin entry not fully classified', 'Entrée MCP ou extension non classée avec certitude'],
     config => ['Settings syntax not covered or ambiguous', 'Syntaxe de configuration non couverte ou ambiguë'],
     access => ['Access denied or read failed',
         'Accès refusé ou lecture impossible'],
@@ -245,7 +282,8 @@ sub title_marker {
 
 # Streaming literal matches. Data under inspection never supplies patterns or instructions.
 sub match_stream {
-    my ($path,$limit,$patterns)=@_;
+    my ($path,$limit,$patterns,$counts)=@_;
+    my ($pending,$discard)=('',0);
     my $f=reader($path) or return;
     if (-s $f > $limit) {issue('size');return;}
     my ($size,$tail)=(0,'');
@@ -255,12 +293,28 @@ sub match_stream {
         return issue('access') unless defined $n;
         last unless $n;
         if (($size+=$n)>$limit) {issue('size');return;}
+        if ($counts) {
+            my @lines=split /\n/,$buf,-1;
+            my $last=pop @lines;
+            for my $line (@lines) {
+                if (!$discard) {
+                    if (length($pending)+length($line)>$MiB) {issue('size');}
+                    else {codex_line($pending.$line,$counts);}
+                }
+                ($pending,$discard)=('',0);
+            }
+            if (!$discard) {
+                $pending.=$last;
+                if (length($pending)>$MiB) {issue('size');($pending,$discard)=('',1);}
+            }
+        }
         my $chunk=$tail.$buf;
         for my $tag (keys %$patterns) {
             $seen{$tag}=1 if index($chunk,$patterns->{$tag})>=0;
         }
         $tail=substr($chunk,-160);
     }
+    codex_line($pending,$counts) if $counts && length($pending);
     return \%seen;
 }
 
@@ -285,6 +339,7 @@ sub preferences {
     my $data=small($path,$MiB);
     return unless defined $data;
     covered('config');
+    inventory($data);
     my $section='';
     my %settings;
     my $unclear=sub {issue('config');$R->{preferences}={status=>'unknown'};};
@@ -325,9 +380,271 @@ sub preferences {
     $R->{preferences}={status=>'read',map {$_=>($settings{$_}//'unset')} qw(enabled exporter trace_exporter metrics_exporter)};
 }
 
+# Only literal transport declarations are classified. Never resolve a host,
+# expand a variable, start a process or retain a server name in the report.
+sub transport {
+    my ($u)=@_;
+    return 'MCP_UNKNOWN' unless $u =~ m{\A(https?)://(\[[0-9a-f:.]+\]|[a-z0-9._-]+)(?::([0-9]{1,5}))?(?:[/?#][^\s]*)?\z}i;
+    my ($scheme,$h,$port)=(lc($1),lc($2),$3);
+    return 'MCP_UNKNOWN' if defined($port) && (!$port || $port>65535);
+    $h =~ s/\.\z//;
+    return 'MCP_LOOP' if $h eq 'localhost' || $h =~ /\.localhost\z/;
+    if ($h =~ /^\[(.+)\]$/) {
+        my $a=inet_pton(AF_INET6,$1);
+        return 'MCP_UNKNOWN' unless defined $a;
+        return 'MCP_LOOP' if $a eq ("\0"x15)."\1" || substr($a,0,13) eq ("\0"x10)."\xff\xff\x7f";
+    } elsif ($h =~ /^[0-9.]+$/) {
+        my $a=inet_pton(AF_INET,$h);
+        return 'MCP_UNKNOWN' unless defined $a;
+        return 'MCP_LOOP' if ord($a)==127;
+    } elsif ($h !~ /^[a-z0-9][a-z0-9._-]*$/ || $h =~ /\.\./) {
+        return 'MCP_UNKNOWN';
+    }
+    return $scheme eq 'https'?'MCP_HTTPS':'MCP_HTTP';
+}
+sub inventory {
+    my ($data)=@_;
+    my $bad=sub { issue('inventory'); };
+    return $bad->() if $data =~ /"""|'''|\x00/;
+    my ($area,$name)=('root','');
+    my (%items,%defined);
+    my $key=qr/(?:[A-Za-z0-9_-]+|"[^"\\\r\n]+"|'[^'\r\n]+')/;
+    for (split /\n/,$data) {
+        s/^\s+|\s+$//g;
+        next if !length || /^#/;
+        if (/^\[/) {
+            ($area,$name)=('other','');
+            if (/^\[\s*(mcp_servers|plugins)\s*\.\s*($key)\s*\]\s*(?:#.*)?$/) {
+                ($area,$name)=($1,$2);
+                $name=~s/^["']|["']$//g;
+                return $bad->() if $defined{$area}{$name}++;
+                $items{$area}{$name}||={};
+            } elsif (/^\[\s*(mcp_servers|plugins)\s*\]\s*(?:#.*)?$/) {
+                $area=$1;
+            } elsif (/^\[\s*(?:mcp_servers|plugins)\s*\.\s*$key\s*\.\s*$key(?:\s*\.\s*$key)*\s*\]\s*(?:#.*)?$/) {
+                next; # env or headers, never inspect their contents
+            } elsif (/^\[+\s*["']?(?:mcp_servers|plugins)\b/ || !/^\[.+\]\s*(?:#.*)?$/) {
+                return $bad->();
+            }
+            next;
+        }
+        next if $area eq 'other';
+        my ($type,$id,$line)=($area,$name,$_);
+        if ($area eq 'root') {
+            next unless /^["']?(?:mcp_servers|plugins)\b/;
+            return $bad->() unless /^(mcp_servers|plugins)\s*\.\s*(.+)$/;
+            ($type,$line)=($1,$2);
+        }
+        if (!length $id) {
+            return $bad->() unless $line =~ /^($key)\s*\.\s*(.+)$/;
+            ($id,$line)=($1,$2);
+            $id=~s/^["']|["']$//g;
+        }
+        next unless $line =~ /^["']?(?:command|url|enabled)\b/;
+        return $bad->() unless $line =~ /^(command|url|enabled)\s*=\s*(.+)$/;
+        my ($k,$v)=($1,$2);
+        my $entry=($items{$type}{$id}||={});
+        return $bad->() if exists $entry->{$k};
+        if ($k eq 'enabled') {
+            return $bad->() unless $v =~ /^(true|false)\s*(?:#.*)?$/;
+            $entry->{$k}=$1;
+        } elsif ($v =~ /^(?:"([^"\\]+)"|'([^']+)')\s*(?:#.*)?$/) {
+            my $value=$1//$2;
+            $entry->{$k}= $k eq 'url' ? transport($value) :
+                ($value =~ /\S/ ? 'MCP_PROCESS' : 'MCP_UNKNOWN');
+        } else { $entry->{$k}='MCP_UNKNOWN'; }
+    }
+    covered('inventory');
+    for my $item (values %{$items{mcp_servers}||{}}) {
+        covered('mcp_entries');
+        if (($item->{enabled}//'') eq 'false') {findit('MCP_OFF');next;}
+        my $kind=($item->{command} && $item->{url})?'MCP_UNKNOWN':
+            ($item->{command}//$item->{url}//'MCP_UNKNOWN');
+        issue('inventory') if $kind eq 'MCP_UNKNOWN';
+        findit($kind);
+    }
+    for my $item (values %{$items{plugins}||{}}) {
+        findit('PLUGIN_ON') if ($item->{enabled}//'') eq 'true';
+    }
+}
+
+# Work one physical line at a time. Never correlate terms on adjacent lines.
+sub codex_line {
+    my ($line,$counts)=@_;
+    return unless $line =~ /(?:external[-_]agent[-_]import|turn_diff_analytics|x-codex-turn-metadata|associated_remote_urls|latest_git_commit_hash|installation_id|x-codex-installation-id|serialnumber|system_serial_number|ioplatformuuid|devicecheck|attestation|user-assist\.json|get-userassistentries|codexwindowssystemserialobserved)/i;
+    if ($line =~ /\bexternal[-_]agent[-_]import\b|\bexternal_agent_import_/i) {
+        ++$counts->{IMP_LINE};
+        if ($line =~ /\bdetect(?:ion|ed)?\b|_detect\b/i && $line =~ /\bstatus["']?\s*[:=]\s*["']?success\b/i) {
+            ++$counts->{IMP_OK};
+        }
+        my ($matched,$positive);
+        while ($line =~ /(?:^|[^a-z0-9_])(?:claude|cursor)[a-z0-9_]{0,60}count["']?\s*[:=]\s*(\d{1,15})(?=[\s,;}\]]|\z)/ig) {
+            $matched=1;
+            $positive=1 if $1 =~ /[1-9]/;
+        }
+        ++$counts->{$positive?'IMP_POS':'IMP_ZERO'} if $matched;
+    }
+    ++$counts->{LOG_META} if $line =~ /\bx-codex-turn-metadata\b/i;
+    if ($line =~ /\b(?:associated_remote_urls|latest_git_commit_hash)\b/i) {
+        ++$counts->{LOG_GIT};
+        ++$counts->{LOG_PAIR} if $line =~ /\b(?:tools\/call|mcp|mcp_tool_call)\b/i;
+    }
+    ++$counts->{LOG_ID} if $line =~ /\b(?:installation_id|x-codex-installation-id)\b/i;
+    ++$counts->{LOG_HW} if $line =~ /\b(?:IOPlatformSerialNumber|IOPlatformUUID|(?:read)?SystemSerialNumber|system_serial_number)\b/i;
+    ++$counts->{LOG_ATTEST} if $line =~ /\b(?:devicecheck|attestation)\b/i;
+    ++$counts->{LOG_WIN} if $line =~ /\b(?:Get-UserAssistEntries|user-assist\.json|CodexWindowsSystemSerialObserved)\b/i;
+    ++$counts->{LOG_DIFF_FAIL} if $line =~ /turn_diff_analytics/i && $line =~ /\b\w*success["']?\s*[:=]\s*false\b/i;
+}
+sub log_markers {
+    my ($p)=@_;
+    my %counts;
+    my $seen=match_stream($p,64*$MiB,{
+        CX_LOCAL=>'turn_diff_analytics', CX_EVENT=>'codex_turn_diff_event',
+    },\%counts) or return;
+    covered('codex_logs');
+    findit($_) for keys %$seen;
+    findit($_,$counts{$_}) for keys %counts;
+}
+sub codex_db {
+    my $p="$home/.codex/logs_2.sqlite";
+    covered('log_db_requested');
+    return unless kind($p) eq 'f';
+    my @before=stat($p);
+    return issue('access') unless @before;
+    return issue('size') if $before[7]>256*$MiB;
+    for my $suffix ('-wal','-journal') {
+        issue('wal') if kind("$p$suffix") eq 'f' && -s "$p$suffix";
+    }
+    my $uri=$p; $uri=~s/([^a-zA-Z0-9._~\/-])/sprintf('%%%02X',ord($1))/ge;
+    my $sql=<<'SQL';
+PRAGMA trusted_schema=OFF;
+PRAGMA query_only=ON;
+PRAGMA temp_store=MEMORY;
+SELECT count(*),
+ count(CASE WHEN instr(b,'x-codex-turn-metadata') OR instr(b,'installation_id') THEN 1 END),
+ count(CASE WHEN instr(t,'mcp') AND (instr(b,'associated_remote_urls') OR instr(b,'latest_git_commit_hash')) THEN 1 END),
+ count(CASE WHEN instr(b,'external-agent-import') OR instr(b,'external_agent_import') THEN 1 END),
+ count(CASE WHEN instr(b,'ioplatformserialnumber') OR instr(b,'ioplatformuuid') OR instr(b,'systemserialnumber') OR instr(b,'system_serial_number') THEN 1 END),
+ count(CASE WHEN instr(b,'turn_diff_analytics') OR instr(b,'codex_turn_diff_event') THEN 1 END)
+FROM (SELECT lower(target) AS t, lower(feedback_log_body) AS b FROM logs
+ WHERE instr(lower(target),'mcp') OR instr(lower(target),'analytics') OR instr(lower(target),'telemetry')
+ OR instr(lower(target),'turn_metadata') OR instr(lower(target),'git_info') OR instr(lower(target),'turn_diff')
+ OR instr(lower(target),'external_agent_import') OR instr(lower(target),'devicecheck') OR instr(lower(target),'attestation'));
+SQL
+    $sql =~ s/\n/ /g;
+    my $out=tool('/usr/bin/sqlite3','-batch','-init','/dev/null','-readonly',"file:$uri?mode=ro&immutable=1",$sql);
+    my @after=stat($p);
+    return issue('changing') if !@after || grep {$before[$_]!=$after[$_]} (1,7,9,10);
+    return issue('sqlite') unless defined $out && $out=~/\A\d{1,12}(?:\|\d{1,12}){5}\s*\z/;
+    covered('log_db');
+    my @values=split /\|/,$out;
+    $R->{coverage}{log_rows}=0+shift @values;
+    findit($_,0+shift @values) for qw(DB_META DB_PAIR DB_IMPORT DB_HW DB_DIFF);
+}
+
+# Fixed resource paths. A literal may come from shared or unused code.
+sub codex_resources {
+    my $budget=1536*$MiB;
+    for my $folder ("$root/Applications","$home/Applications") {
+        for my $bundle ('ChatGPT.app','Codex.app') {
+            my $p="$folder/$bundle/Contents";
+            next unless kind($p) eq 'd';
+            my $plist="$p/Info.plist";
+            my $id=kind($plist) eq 'f' ? tool('/usr/bin/plutil','-extract','CFBundleIdentifier','raw','-o','-',$plist) : undef;
+            unless (defined($id) && $id =~ /\Acom\.openai\.(?:codex|chat)\s*\z/i) {
+                issue('identity'); next;
+            }
+            covered('codex_bundles');
+            my $versions="$p/Frameworks/Codex Framework.framework/Versions";
+            my @versions=sort grep {/\A(?:A|[0-9]+(?:\.[0-9]+){0,5})\z/} names($versions);
+            if (@versions>4) {issue('limit');splice @versions,4;}
+            for my $file ("$p/Resources/app.asar","$p/Resources/codex",
+                          "$p/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+                          map {"$versions/$_/Codex Framework"} @versions) {
+                next unless kind($file) eq 'f';
+                my $size=-s $file;
+                if (!defined $size) {issue('access');next;}
+                if ($size>384*$MiB) {issue('size');next;}
+                if ($size>$budget) {issue('limit');next;}
+                $budget-=$size;
+                my $seen=match_stream($file,384*$MiB,{
+                    RES_META=>'x-codex-turn-metadata', RES_GIT=>'associated_remote_urls', sha=>'latest_git_commit_hash',
+                    RES_ID=>'installation_id',RES_MCP=>'tools/call',mcp=>'mcp_tool_call',
+                    RES_IMPORT=>'external-agent-import',alias=>'external_agent_import',
+                    RES_HW=>'IOPlatformSerialNumber',uuid=>'IOPlatformUUID',serial=>'systemSerialNumber',serial_read=>'readSystemSerialNumber',
+                    RES_ATTEST=>'attestation',device=>'devicecheck',
+                    RES_WIN=>'Get-UserAssistEntries',assist=>'user-assist.json',winserial=>'CodexWindowsSystemSerialObserved',
+                    RES_DEFAULT=>'--analytics-default-enabled',RES_DIFF=>'turn_diff_analytics',event=>'codex_turn_diff_event',
+                }) or next;
+                covered('codex_resources');
+                my %aliases=(sha=>'RES_GIT',mcp=>'RES_MCP',alias=>'RES_IMPORT',uuid=>'RES_HW',serial=>'RES_HW',
+                    serial_read=>'RES_HW',device=>'RES_ATTEST',assist=>'RES_WIN',winserial=>'RES_WIN',event=>'RES_DIFF');
+                my %codes=map {($aliases{$_}//$_)=>1} keys %$seen;
+                findit($_) for keys %codes;
+            }
+        }
+    }
+}
+
+# All these counters have one source and one unit per group.
+sub count_lines {
+    my ($r,@codes)=@_;
+    return map {'  • '.msg(@{$labels{$_}}).' · '.total($r,$_)}
+           grep {total($r,$_)} @codes;
+}
+sub new_checks {
+    my ($r)=@_;
+    my $c=$r->{coverage};
+    my @out=('',msg('7   MCP AND EXTENSIONS','7   MCP ET EXTENSIONS'));
+    if ($c->{inventory}) {
+        push @out,msg('MCP entries in config.toml','Entrées MCP dans config.toml').' · '.($c->{mcp_entries}||0),
+            count_lines($r,qw(MCP_PROCESS MCP_LOOP MCP_HTTPS MCP_HTTP MCP_OFF MCP_UNKNOWN PLUGIN_ON)),
+            msg('Disabled entries are counted separately. A local command can use the network.',
+                'Les entrées désactivées sont comptées à part. Une commande locale peut utiliser le réseau.');
+    } else {
+        push @out,msg('Inventory unavailable.','Inventaire indisponible.');
+    }
+    push @out,msg('No server contacted. Actual activity and plugin settings were not checked.',
+        'Aucun serveur contacté. Activité réelle et réglages internes des extensions non vérifiés.');
+    push @out,'',msg('8   CODEX LOGS • MATCHING LINES','8   JOURNAUX CODEX • LIGNES CORRESPONDANTES');
+    my @logs=count_lines($r,qw(IMP_LINE IMP_OK IMP_ZERO IMP_POS LOG_META LOG_GIT LOG_PAIR LOG_ID LOG_HW LOG_ATTEST LOG_WIN LOG_DIFF_FAIL));
+    push @out,@logs ? @logs : !$c->{codex_logs} ?
+        msg('No text log was read.','Aucun journal texte lu.') : msg('No matching lines in the text logs examined.','Aucune ligne correspondante dans les journaux texte examinés.');
+    push @out,msg('A detection step does not establish an import. Counts can overlap.',
+        'Une détection ne prouve pas une importation. Les compteurs peuvent se recouper.') if total($r,'IMP_LINE');
+    push @out,msg('Git and MCP terms on one line cannot establish a transfer.',
+        'Des termes Git et MCP sur une même ligne ne prouvent aucun envoi.') if total($r,'LOG_PAIR');
+    push @out,count_lines($r,'WIN_FILE');
+    if ($c->{log_db_requested}) {
+        push @out,$c->{log_db} ? msg('Selected SQLite log rows','Lignes SQLite sélectionnées').' · '.($c->{log_rows}||0)
+            : msg('Optional log database unavailable.','Base de journaux facultative indisponible.'),
+            count_lines($r,qw(DB_META DB_PAIR DB_IMPORT DB_HW DB_DIFF));
+    } else {
+        push @out,msg('SQLite log check skipped. Optional flag --log-db.',
+            'Base de journaux non examinée. Option facultative --base-journaux.');
+    }
+    push @out,'',msg('9   CHATGPT / CODEX • APPLICATION FILES','9   CHATGPT / CODEX • FICHIERS DE L’APPLICATION');
+    if ($c->{resources_requested}) {
+        push @out,msg('Files checked','Fichiers examinés').' · '.($c->{codex_resources}||0),
+            count_lines($r,qw(RES_META RES_GIT RES_MCP RES_ID RES_IMPORT RES_HW RES_ATTEST RES_WIN RES_DEFAULT RES_DIFF)),
+            msg('Text can come from shared code, including Windows components.',
+                'Le texte peut provenir de code partagé, y compris de composants Windows.');
+    } else {
+        push @out,msg('Files skipped. Optional flag --resources.','Fichiers non examinés. Option facultative --ressources.');
+    }
+    push @out,msg('The script never queries your hardware ID. A term alone does not establish use.',
+            'Le script ne demande aucun identifiant matériel. Un terme seul ne prouve aucun usage.');
+    return @out;
+}
+
 sub codex {
     local $src='ChatGPT / Codex';
     preferences("$home/.codex/config.toml");
+    codex_resources() if $resources;
+    codex_db() if $logdb;
+    for my $dir ("$lib/Application Support/Codex","$lib/Application Support/ChatGPT","$home/.codex") {
+        findit('WIN_FILE') if kind("$dir/user-assist.json") eq 'f';
+    }
     my $at="$home/.codex/turn-diff-snapshots/checkpoints";
     if (kind($at) eq 'd') {
         covered('checkpoint_root');
@@ -350,11 +667,7 @@ sub codex {
             }
             next unless $n =~ /^[a-zA-Z0-9._ -]+\.log(?:\.\d+)?$/i && kind($p) eq 'f';
             return issue('limit') if ++$count>1500 || ($bytes+=(-s $p || 0))>512*$MiB;
-            my $seen=match_stream($p,64*$MiB,{
-                CX_LOCAL=>'turn_diff_analytics', CX_EVENT=>'codex_turn_diff_event',
-            }) or next;
-            covered('codex_logs');
-            findit($_) for keys %$seen;
+            log_markers($p);
         }
     }
 }
@@ -368,7 +681,7 @@ sub privacy_lines {
     push @out, msg('No matching name in the sources checked.','Aucun nom correspondant dans les sources examinées.')
         unless total($r,'GS_LOG') || total($r,'GS_RESOURCE');
     if ($c->{resources_requested}) {
-        push @out,msg('Application resources read','Ressources d’application lues').' · '.($c->{resources}||0);
+        push @out,msg('Claude resources read','Ressources de Claude lues').' · '.($c->{resources}||0);
         push @out,msg('A text match cannot establish intent, influence on an assistant or execution.',
             'Un texte ne prouve ni intention, ni influence sur un assistant, ni exécution.');
     } else {
@@ -380,7 +693,7 @@ sub privacy_lines {
         sprintf(msg('Log files read %d • Checkpoint roots examined %d',
                     'Journaux lus %d • Racines de points de contrôle examinées %d'),
                     $c->{codex_logs}||0,$c->{checkpoint_root}||0);
-    push @out,msg('No matching markers in the sources checked.','Aucun marqueur dans les sources examinées.')
+    push @out,msg('No Git diff marker or checkpoint folder found in these sources.','Aucun marqueur de différence Git ni dossier de point de contrôle dans ces sources.')
         unless grep {total($r,$_)} qw(CX_LOCAL CX_EVENT CX_SNAPSHOT);
     push @out,msg('These local records cannot confirm a transfer or a server-side change.',
                  'Ces traces locales ne confirment ni un transfert ni un changement côté serveur.');
@@ -878,8 +1191,8 @@ sub report {
     push @text,'',msg('4   LOCAL CONFIGURATION','4   CONFIGURATION LOCALE'), $redir,
         msg('No network connection was attempted.',
             'Aucune connexion réseau n’a été tentée.'),
-        privacy_lines($r),
-        '',msg('7   SCOPE AND LIMITATIONS','7   PORTÉE ET LIMITES');
+        privacy_lines($r), new_checks($r),
+        '',msg('10   SCOPE AND LIMITATIONS','10   PORTÉE ET LIMITES');
     my $c=$r->{coverage};
     push @text,sprintf(msg('Chromium cache keys %d • SQLite databases %d • Network state files %d',
                            'Clés Chromium %d • Bases SQLite %d • Fichiers d’état réseau %d'),
@@ -969,6 +1282,8 @@ you can restore it. Leave managed settings and VS Code extensions alone.
 Codex settings reflect local declarations only. Unspecified means the
 script found no explicit setting. A checkpoint folder or log entry cannot
 tell you what data left your Mac. Do not share real logs or configuration.
+MCP counts describe the main configuration only. A local process may
+contact other services. An import check need not copy any data.
 ---
 4   UNDERSTANDING WEB RECORDS
 A history entry records an address. A browser cache can also contain a
@@ -1031,6 +1346,8 @@ gérés et les extensions de VS Code inchangés.
 Pour Codex, une valeur non précisée indique une déclaration non trouvée.
 Un dossier ou une mention dans un journal ne suffit pas à démontrer
 un envoi. Gardez les journaux et la configuration pour vous.
+Seul le fichier principal est examiné pour MCP. Un programme local peut
+joindre un service distant. Une détection peut se faire sans copie.
 ---
 4   COMPRENDRE LES TRACES WEB
 L’historique conserve une adresse. Le cache du navigateur peut aussi
@@ -1109,13 +1426,14 @@ sub usage {
     my $header='JMC-Privacy-Inspector.command   |   macOS   |   '.VERSION_DIAG."\n\n";
     if ($lang eq 'fr') {
         return $header.<<'HELP';
-Utilisation   ./JMC-Privacy-Inspector.command [--lang fr|en|auto] [--ressources] [mode]
+Utilisation   ./JMC-Privacy-Inspector.command [--lang fr|en|auto] [--ressources] [--base-journaux] [mode]
 
   Double-clic              Diagnostic local avec menu facultatif
   --texte    --text        Rapport à l’écran, sans pause
   --rapport  --report      Rapport à l’écran et fichier privé dans ~/
   --json                   Résultats agrégés sur la sortie standard
-  --ressources             Chercher des textes fixes dans deux ressources de Claude
+  --ressources             Rechercher des termes dans Claude, ChatGPT et Codex
+  --base-journaux          Compter des lignes ciblées de la base locale de journaux Codex
   --aide     --help        Afficher cette aide sans diagnostic
 
 Lancez le diagnostic depuis votre session, sans sudo. En mode interactif,
@@ -1124,13 +1442,14 @@ guide facultatif en lecture seule. Aucun choix ne lance de nettoyage.
 HELP
     }
     return $header.<<'HELP';
-Usage   ./JMC-Privacy-Inspector.command [--lang en|fr|auto] [--resources] [mode]
+Usage   ./JMC-Privacy-Inspector.command [--lang en|fr|auto] [--resources] [--log-db] [mode]
 
   Double-click             Local scan with optional menu
   --text    --texte        Show the report without pausing
   --report  --rapport      Show the report and save a private copy in ~/
   --json                   Write aggregate results to standard output
-  --resources              Look for fixed text in two Claude resources
+  --resources              Look for terms in Claude, ChatGPT and Codex files
+  --log-db                 Count selected rows in the local Codex log database
   --help    --aide         Show this help without running a scan
 
 Run from your own account, without sudo. In interactive mode, Return quits
@@ -1144,6 +1463,7 @@ sub main {
     my %modes=('--text'=>'text','--texte'=>'text','--report'=>'report','--rapport'=>'report',
                '--json'=>'json','--help'=>'help','--aide'=>'help','-h'=>'help');
     local $resources=0;
+    local $logdb=0;
     my ($mode,$requested,$bad)=('',undef,0);
     my @args=@ARGV;
     while (@args) {
@@ -1157,6 +1477,8 @@ sub main {
             $requested=$value;
         } elsif (!$resources && ($a eq '--resources' || $a eq '--ressources')) {
             $resources=1;
+        } elsif (!$logdb && ($a eq '--log-db' || $a eq '--base-journaux')) {
+            $logdb=1;
         } elsif (!$mode && exists $modes{$a}) {
             $mode=$modes{$a};
         } else { $bad=1; }

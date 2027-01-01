@@ -2,6 +2,36 @@
 
 [English overview](README.md) · [Présentation en français](README.fr.md)
 
+## 1.5.0
+
+### Français
+
+*Pour macOS · Jean-Michel Cambot*
+
+Quelles intégrations sont déclarées sur mon Mac ? Que peut-on déduire d’une ligne de journal ? La version 1.5.0 aide à répondre à ces questions sans contacter les services concernés.
+
+- **MCP** · Le rapport distingue les commandes locales, les adresses de bouclage, les autres adresses HTTP ou HTTPS et les entrées désactivées. Les noms et les adresses restent privés.
+- **Journaux Codex** · Le diagnostic repère des mentions de détection liées à Claude et Cursor, des champs de métadonnées Git et certains termes relatifs aux appareils. Une détection ne prouve pas une importation.
+- **Contrôles facultatifs** · `--ressources` étend la recherche de texte aux fichiers de ChatGPT et de Codex en plus de Claude Desktop. `--base-journaux` ajoute des comptages ciblés dans la base de journaux de Codex. Ces deux options sont indépendantes.
+
+Les contrôles de la version 1.4 restent disponibles. Le diagnostic s’effectue localement, en lecture seule et sans envoi de données. Le script ne demande aucun identifiant matériel au Mac. L’enregistrement du rapport est facultatif. Aucune option ne déclenche de nettoyage.
+
+Le JSON gagne 35 codes de constat, de nouveaux compteurs de couverture et un avertissement pour les configurations difficiles à interpréter. Le script en texte clair est distribué sans signature ni notarisation.
+
+### English
+
+*For macOS · Jean-Michel Cambot*
+
+Which integrations are configured on my Mac? What can a log entry tell me? Version 1.5.0 helps answer these questions without contacting the services involved.
+
+- **MCP** · The report distinguishes local commands, loopback addresses, other HTTP or HTTPS addresses and disabled entries. Names and addresses stay private.
+- **Codex logs** · The check identifies references to discovery steps involving Claude and Cursor, Git metadata fields and selected device terms. A discovery step alone cannot establish that an import took place.
+- **Optional checks** · `--resources` extends the text search to selected ChatGPT and Codex files alongside Claude Desktop. `--log-db` adds targeted counts from the Codex log database. Choose either, both or neither.
+
+The 1.4 checks remain available. The read-only check runs locally and sends no data. The script never asks your Mac for hardware identifiers. Saving a report is optional. No option runs a cleanup.
+
+JSON adds 35 finding codes, coverage counters and a warning for hard-to-interpret configurations. The plain-text script is unsigned and has not been notarized.
+
 ## 1.4.0
 
 ### Français

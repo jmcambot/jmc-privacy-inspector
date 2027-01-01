@@ -1,5 +1,5 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "date": "2027-01-01",
   "partial": 1,
   "warnings": {
@@ -19,7 +19,14 @@
     "resources": 2,
     "config": 1,
     "codex_logs": 3,
-    "checkpoint_root": 1
+    "checkpoint_root": 1,
+    "inventory": 1,
+    "mcp_entries": 5,
+    "codex_bundles": 1,
+    "codex_resources": 3,
+    "log_db_requested": 1,
+    "log_db": 1,
+    "log_rows": 35
   },
   "findings": {
     "DATA": {
@@ -62,6 +69,60 @@
       "ChatGPT / Codex": 1
     },
     "CX_SNAPSHOT": {
+      "ChatGPT / Codex": 1
+    },
+    "MCP_PROCESS": {
+      "ChatGPT / Codex": 2
+    },
+    "MCP_LOOP": {
+      "ChatGPT / Codex": 1
+    },
+    "MCP_HTTPS": {
+      "ChatGPT / Codex": 1
+    },
+    "MCP_OFF": {
+      "ChatGPT / Codex": 1
+    },
+    "PLUGIN_ON": {
+      "ChatGPT / Codex": 3
+    },
+    "IMP_LINE": {
+      "ChatGPT / Codex": 3
+    },
+    "IMP_OK": {
+      "ChatGPT / Codex": 2
+    },
+    "IMP_ZERO": {
+      "ChatGPT / Codex": 2
+    },
+    "LOG_META": {
+      "ChatGPT / Codex": 1
+    },
+    "LOG_GIT": {
+      "ChatGPT / Codex": 1
+    },
+    "LOG_PAIR": {
+      "ChatGPT / Codex": 1
+    },
+    "LOG_DIFF_FAIL": {
+      "ChatGPT / Codex": 1
+    },
+    "RES_GIT": {
+      "ChatGPT / Codex": 1
+    },
+    "RES_MCP": {
+      "ChatGPT / Codex": 1
+    },
+    "RES_IMPORT": {
+      "ChatGPT / Codex": 1
+    },
+    "RES_HW": {
+      "ChatGPT / Codex": 1
+    },
+    "RES_WIN": {
+      "ChatGPT / Codex": 1
+    },
+    "DB_META": {
       "ChatGPT / Codex": 1
     }
   },

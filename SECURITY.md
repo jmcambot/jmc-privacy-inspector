@@ -6,6 +6,8 @@
 
 **Keep your diagnostic results on your Mac.** Even an aggregate report can reveal browser usage, dates and software versions. Keep real reports, screenshots, full URLs, log excerpts, titles, configuration files, Git diffs and client information out of public issues and pull requests. Use [the fictional example](examples/report.en.txt) to illustrate a question.
 
+MCP counts can reveal how you work. Keep server names, addresses, device identifiers and configuration private. The check never contacts a server or queries your Mac for hardware identifiers.
+
 The script reads local data under your account. It does not make any network requests. Saving a report is optional. Your own backup, sync or management tools may copy files or Terminal output. The script does not control those systems.
 
 This version is unsigned and has not been notarized. Check the source before use. If macOS raises an alert, leave protections enabled and follow [Apple’s guidance](https://support.apple.com/en-us/102445). A matching SHA-256 checksum confirms file integrity only relative to the reference you trust.
@@ -19,6 +21,8 @@ If the problem concerns your Mac or an organization’s data, contact a trusted 
 ## Français
 
 **Conservez vos résultats sur votre Mac.** Même un rapport agrégé peut révéler des usages, des dates et des versions logicielles. Évitez de publier vos rapports réels, captures d’écran, URL complètes, extraits de journaux, titres, fichiers de configuration, différences Git et informations sur des clients. Pour illustrer une question, utilisez [l’exemple fictif](examples/report.fr.txt).
+
+Les compteurs MCP peuvent révéler vos habitudes. Gardez privés les noms de serveurs, adresses, identifiants matériels et réglages. Le diagnostic ne contacte aucun serveur et ne demande aucun identifiant matériel au Mac.
 
 Le script lit des données locales dans votre session. Il ne fait aucune requête réseau. L’enregistrement du rapport est facultatif. Vos propres outils de sauvegarde, de synchronisation ou d’administration peuvent copier des fichiers ou la sortie du Terminal. Le script ne contrôle pas ces systèmes.
 

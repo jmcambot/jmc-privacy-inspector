@@ -1,6 +1,6 @@
 # JMC Privacy Inspector · Technical reference
 
-**Version 1.4.0** *for macOS* · [Overview](../README.md) · [User guide](guide.en.md) · [Fiche technique en français](technical.fr.md) · [Accueil en français](../README.fr.md) · [Guide en français](guide.fr.md)
+**Version 1.5.0** *for macOS* · [Overview](../README.md) · [User guide](guide.en.md) · [Fiche technique en français](technical.fr.md) · [Accueil en français](../README.fr.md) · [Guide en français](guide.fr.md)
 
 JMC Privacy Inspector examines local records associated with Claude Desktop, including names related to Umber Finch. It reports web records for `s-cdn.anthropic.com` separately. It also notes explicit entries for that host in the local hosts file. It checks selected Codex records separately, including desktop app logs.
 
@@ -51,7 +51,7 @@ The check refuses root and mismatched real and effective user IDs. It obtains th
 | `1` | Execution or requested file creation failed. A text report may already have appeared on screen. |
 | `64` | Invalid command-line arguments. |
 
-For automation, use `--json` and check the exit status first. Version 1.4 uses the same top-level JSON fields and original French source labels in both languages. It reports 39 possible finding codes and 14 possible warning codes. Read `partial`, `warnings` and `coverage` before interpreting `findings`. Treat a missing counter as zero observations only within the sources checked.
+For automation, use `--json` and check the exit status first. Version 1.5 uses the same top-level JSON fields and original French source labels in both languages. It reports 74 possible finding codes and 15 possible warning codes. Read `partial`, `warnings` and `coverage` before interpreting `findings`. Treat a missing counter as zero observations only within the sources checked.
 
 | Field | Interpretation |
 |---|---|
@@ -133,6 +133,48 @@ The check covers selected Codex locations. Coverage does not extend to every ver
 
 Additional `coverage` counters include `resources_requested`, `resources`, `codex_logs`, `checkpoint_root` and `config`. They indicate whether the resource check was requested and which sources were examined. The script cannot verify network traffic, account preferences, managed policies or server-side fixes.
 
+### MCP and plugin inventory
+
+Only simple declarations in `~/.codex/config.toml` are considered. The check never launches configured commands, resolves hosts, examines plugin code or contacts MCP servers. Names, addresses, arguments and environment values stay out of reports. Project settings, profiles, services supplied by plugins and managed policies are outside this inventory.
+
+| Codes | Unit and scope |
+|---|---|
+| `MCP_OFF` | Entry explicitly marked `enabled=false`, counted separately. Other entries may still be inactive. |
+| `MCP_PROCESS` | A local command. The corresponding program might itself use the network. |
+| `MCP_LOOP` | Recognized HTTP or HTTPS loopback address, including localhost, 127.0.0.1 and [::1]. |
+| `MCP_HTTP`, `MCP_HTTPS` | Other literal address, possibly an internal service. Availability and ownership are not tested. |
+| `MCP_UNKNOWN` | Ambiguous address, simultaneous command and URL, or undetermined transport. |
+| `PLUGIN_ON` | Explicitly enabled plugin. This count is independent of the number of servers. |
+
+The reader recognizes simple `[mcp_servers.name]` and `[plugins.name]` tables and dotted keys. Multiline strings, duplicates and unsupported forms may trigger an `inventory` warning or escape detection. Check `coverage.inventory` before interpreting `coverage.mcp_entries`. Unavailable data does not mean zero servers.
+
+### Log lines and file names
+
+Each indicator below counts once per matching physical line in Codex text logs. Lines over 1 MiB are skipped for these counts and flagged. The file counts in the previous section remain independent. Quoted commands can match.
+
+| Codes | Interpretation |
+|---|---|
+| `IMP_LINE`, `IMP_OK` | Mention of `external-agent-import` or an underscore variant. The second count also requires a detection term and a success status. |
+| `IMP_ZERO`, `IMP_POS` | On a module line, recognized `claude…Count` or `cursor…Count` fields are all zero, or at least one is positive. Missing fields do not count as zero. Discovery cannot establish that data was copied. |
+| `LOG_META`, `LOG_ID` | Mention of `x-codex-turn-metadata` or an installation identifier field. |
+| `LOG_GIT`, `LOG_PAIR` | An `associated_remote_urls` or `latest_git_commit_hash` field. The second count also requires an MCP term or `tools/call` on the same line. Content and destination remain unverified. |
+| `LOG_HW`, `LOG_ATTEST`, `LOG_WIN` | Terms related to a serial number or UUID, attestation or Windows mechanisms. |
+| `LOG_DIFF_FAIL` | Line with `turn_diff_analytics` and a false success flag. The outcome of a transfer cannot be inferred. |
+
+Separately, `WIN_FILE` counts files named `user-assist.json` directly inside the Codex and ChatGPT folders in `~/Library/Application Support` and in `~/.codex`. The script leaves their contents unopened.
+
+### Two independent options
+
+```sh
+./JMC-Privacy-Inspector.command --lang en --text --resources --log-db
+```
+
+**Application files.** Alongside the two Claude resources, `--resources` or `--ressources` checks selected files in ChatGPT.app and Codex.app in `/Applications` and `~/Applications`. A declared identifier of `com.openai.codex` or `com.openai.chat` is required. The script looks for literal text in app.asar, known Codex executables and up to four versions of Codex Framework without unpacking or executing them. Limits are 384 MiB per file and 1,536 MiB across ChatGPT and Codex. Check `codex_bundles` and `codex_resources` for coverage.
+
+Each file counts at most once per term or group. `RES_META`, `RES_GIT`, `RES_MCP` and `RES_ID` refer to turn metadata, Git, tool calls and installation fields. `RES_IMPORT` indicates an import module term. `RES_HW`, `RES_ATTEST` and `RES_WIN` group names such as `IOPlatformSerialNumber`, `IOPlatformUUID`, `devicecheck` and `Get-UserAssistEntries` by category. `RES_DEFAULT` indicates the presence of `--analytics-default-enabled` and `RES_DIFF` a Git diff analytics term. Text can come from shared or unused code. The script does not query the system for hardware identifiers.
+
+**Log database.** `--log-db` or `--base-journaux` checks only `~/.codex/logs_2.sqlite` (up to 256 MiB) in immutable mode. It counts rows in the `logs` table whose targets match selected categories (MCP, analytics, telemetry, Git, metadata, import or attestation). SQLite returns counts only. `DB_META`, `DB_PAIR`, `DB_IMPORT`, `DB_HW` and `DB_DIFF` refer to metadata or installation fields, Git fields in an MCP target row, the import module, hardware terms and Git diff terms. Check `log_db_requested`, `log_db` and `log_rows` in `coverage`. Recent WAL changes are excluded. A missing or unreadable database is inconclusive.
+
 ### Hosts file
 
 The script reads `/private/etc/hosts` and counts explicit entries for the exact hostname, ignoring comments. `HOSTS_V4` covers `0.0.0.0` and IPv4 loopback addresses. `HOSTS_V6` covers `::` and `::1`. `HOSTS_OTHER` covers another value, including a malformed address. These counts describe the file only. The script does not edit it or send DNS or HTTP requests.
@@ -165,3 +207,5 @@ Read limits per item are 128 MiB per Claude log after decompression, 16 MiB for 
 - [Public report in the Codex repository](https://github.com/openai/codex/issues/71902)
 - [Response from Thibault Sottiaux on 𝕏](https://x.com/thsottiaux/status/2138705110570336332)
 - [Codex configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference)
+- [MCP metadata report and independent tests](https://github.com/openai/codex/issues/64587)
+- [Public Codex metadata implementation](https://github.com/openai/codex/blob/main/codex-rs/core/src/turn_metadata.rs)
