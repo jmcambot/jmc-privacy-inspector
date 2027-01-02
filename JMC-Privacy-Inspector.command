@@ -14,7 +14,7 @@ BEGIN {
     $ENV{PATH}='/usr/bin:/bin:/usr/sbin:/sbin';
     delete @ENV{qw(IFS CDPATH ENV BASH_ENV PERL5OPT PERL5LIB PERLLIB SQLITE_HISTORY)};
 }
-use constant VERSION_DIAG => '1.5.0';
+use constant VERSION_DIAG => '1.6.0';
 my $host = 's-cdn.anthropic.com';
 my $origin = qr{\Ahttps?://s-cdn\.anthropic\.com\.?(?::[0-9]{1,5})?(?:[/?#]|\z)}i;
 my $magic = pack('H*','305c72a71b6dfbfc');
@@ -1422,6 +1422,17 @@ sub interactive_menu {
     }
 }
 
+# A single pass produces both localized reports. The native viewer never
+# has to scan twice or persist diagnostic data to switch languages.
+sub app_output {
+    my ($r)=@_;
+    my %texts;
+    for my $l (qw(en fr)) {
+        local $lang=$l;
+        $texts{$l}=report($r);
+    }
+    return JSON::PP->new->canonical->encode({%texts,partial=>0+$r->{partial},version=>VERSION_DIAG});
+}
 sub usage {
     my $header='JMC-Privacy-Inspector.command   |   macOS   |   '.VERSION_DIAG."\n\n";
     if ($lang eq 'fr') {
@@ -1460,7 +1471,7 @@ HELP
 sub main {
     binmode STDOUT,':encoding(UTF-8)';
     binmode STDERR,':encoding(UTF-8)';
-    my %modes=('--text'=>'text','--texte'=>'text','--report'=>'report','--rapport'=>'report',
+    my %modes=('--app-output'=>'app','--text'=>'text','--texte'=>'text','--report'=>'report','--rapport'=>'report',
                '--json'=>'json','--help'=>'help','--aide'=>'help','-h'=>'help');
     local $resources=0;
     local $logdb=0;
@@ -1500,6 +1511,7 @@ sub main {
     }
     my $r=audit($dir,'',0);
     $r->{date}=strftime('%Y-%m-%d',localtime);
+    if ($mode eq 'app') { print app_output($r); return 0; }
     if ($mode eq 'json') {
         print JSON::PP->new->canonical->pretty->encode($r);
         return 0;

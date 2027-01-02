@@ -2,6 +2,28 @@
 
 [English overview](README.md) · [Présentation en français](README.fr.md)
 
+## 1.6.0
+
+### Français
+
+La version 1.6.0 permet de lancer le diagnostic sans ouvrir Terminal. Téléchargez **jmc-privacy-inspector-1.6.0-macOS.zip**, décompressez-le et ouvrez **JMC Privacy Inspector.app**. L’application universelle, signée par TellMePlus SA et notarisée par Apple, nécessite macOS 13 ou ultérieur avec le Perl du système.
+
+- Explorez un exemple fictif avant de lancer le diagnostic. Les deux contrôles facultatifs sont désactivés au départ.
+- Passez du français à l’anglais sans relancer le diagnostic. Consultez les limites du contrôle avant de tirer des conclusions.
+- Le diagnostic fonctionne en lecture seule et ne transmet aucune donnée. Vous choisissez si vous souhaitez enregistrer un rapport privé.
+
+Le ZIP **jmc-privacy-inspector-1.6.0.zip** contient le script autonome en texte clair, les sources Swift, les tests et la documentation sous licence MIT. Seule l’application de distribution bénéficie de la signature et de la notarisation. Chaque archive possède sa propre empreinte SHA-256.
+
+### English
+
+Version 1.6.0 lets you run the check without opening Terminal. Download **jmc-privacy-inspector-1.6.0-macOS.zip**, unzip it and open **JMC Privacy Inspector.app**. The universal app is signed by TellMePlus SA and notarized by Apple. It requires macOS 13 or later with system Perl.
+
+- Explore a fictional report before running a check. Both optional checks start off.
+- Switch between English and French without running a second check. Review the scope and limitations before drawing conclusions.
+- The check is read-only and sends no data. You choose whether to save a private report.
+
+**jmc-privacy-inspector-1.6.0.zip** contains the standalone plain-text script, Swift sources, tests and documentation under the MIT license. The signature and notarization cover only the distributed app. Each archive has its own SHA-256 checksum.
+
 ## 1.5.0
 
 ### Français

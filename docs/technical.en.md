@@ -1,14 +1,20 @@
 # JMC Privacy Inspector · Technical reference
 
-**Version 1.5.0** *for macOS* · [Overview](../README.md) · [User guide](guide.en.md) · [Fiche technique en français](technical.fr.md) · [Accueil en français](../README.fr.md) · [Guide en français](guide.fr.md)
+**Version 1.6.0** *for macOS* · [Overview](../README.md) · [User guide](guide.en.md) · [Fiche technique en français](technical.fr.md) · [Accueil en français](../README.fr.md) · [Guide en français](guide.fr.md)
 
 JMC Privacy Inspector examines local records associated with Claude Desktop, including names related to Umber Finch. It reports web records for `s-cdn.anthropic.com` separately. It also notes explicit entries for that host in the local hosts file. It checks selected Codex records separately, including desktop app logs.
 
 **A web record cannot establish that Claude Desktop ran or that Umber Finch was active.** The findings do not establish data collection or transmission. You can keep the app and leave settings unchanged. For updates, use the [official Claude Desktop download page](https://claude.ai/download) or your IT team’s distribution channel. If you need to preserve the current state for review, leave the original files in place before making any changes.
 
+## Native application
+
+The [SwiftUI application](../native/README.md) runs on macOS 13 or later on Intel and Apple silicon. The release app is signed by TellMePlus SA and notarized by Apple. The app checks the SHA-256 digest of its bundled copy of the script, then runs it through `/usr/bin/perl -T` without a shell. The same system utilities are required for both editions.
+
+The internal `--app-output` mode sends `version`, `partial`, `fr` and `en` over a local pipe as JSON. Both texts describe the same check. Viewing a sample uses bundled fictional data. Saving creates a new text file with permissions of 0600 or stricter. The app never overwrites an existing report.
+
 ## Running the check
 
-Review the plain-text script and verify its source before running it. The script is unsigned and has not been notarized. When distributing an archive, compare its checksum with a value obtained through a trusted, independent channel. Test on a representative Mac under your usual security policies. Do not bypass macOS protections.
+Review the plain-text script and verify its source before running it. The standalone script is unsigned and has not been notarized. When distributing an archive, compare its checksum with a value obtained through a trusted, independent channel. Test on a representative Mac under your usual security policies. Do not bypass macOS protections.
 
 Run from the project root in the affected user's session, without `sudo`. The first command checks Perl syntax. The remaining lines show alternative invocations.
 
@@ -51,7 +57,7 @@ The check refuses root and mismatched real and effective user IDs. It obtains th
 | `1` | Execution or requested file creation failed. A text report may already have appeared on screen. |
 | `64` | Invalid command-line arguments. |
 
-For automation, use `--json` and check the exit status first. Version 1.5 uses the same top-level JSON fields and original French source labels in both languages. It reports 74 possible finding codes and 15 possible warning codes. Read `partial`, `warnings` and `coverage` before interpreting `findings`. Treat a missing counter as zero observations only within the sources checked.
+For automation, use `--json` and check the exit status first. Version 1.6 uses the same top-level JSON fields and original French source labels in both languages. It reports 74 possible finding codes and 15 possible warning codes. Read `partial`, `warnings` and `coverage` before interpreting `findings`. Treat a missing counter as zero observations only within the sources checked.
 
 | Field | Interpretation |
 |---|---|

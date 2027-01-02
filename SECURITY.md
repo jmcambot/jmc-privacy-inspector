@@ -10,7 +10,7 @@ MCP counts can reveal how you work. Keep server names, addresses, device identif
 
 The script reads local data under your account. It does not make any network requests. Saving a report is optional. Your own backup, sync or management tools may copy files or Terminal output. The script does not control those systems.
 
-This version is unsigned and has not been notarized. Check the source before use. If macOS raises an alert, leave protections enabled and follow [Apple’s guidance](https://support.apple.com/en-us/102445). A matching SHA-256 checksum confirms file integrity only relative to the reference you trust.
+The 1.6.0 Mac app carries a TellMePlus SA Developer ID signature and an Apple notarization ticket. The standalone `.command` file is unsigned. The app checks its embedded script before running it. Choose a private, unsynced folder for any report you save. Check the source before use. If macOS raises an alert, leave protections enabled and follow [Apple’s guidance](https://support.apple.com/en-us/102445). A matching SHA-256 checksum confirms file integrity only relative to the reference you trust.
 
 ### Reporting a security problem in this tool
 
@@ -26,9 +26,9 @@ Les compteurs MCP peuvent révéler vos habitudes. Gardez privés les noms de se
 
 Le script lit des données locales dans votre session. Il ne fait aucune requête réseau. L’enregistrement du rapport est facultatif. Vos propres outils de sauvegarde, de synchronisation ou d’administration peuvent copier des fichiers ou la sortie du Terminal. Le script ne contrôle pas ces systèmes.
 
-Cette version est sans signature ni notarisation. Vérifiez le code avant utilisation. En cas d’alerte, conservez les protections de macOS et suivez [les recommandations d’Apple](https://support.apple.com/fr-fr/102445). Une empreinte SHA-256 identique confirme l’intégrité du fichier par rapport à la référence choisie. Vérifiez aussi l’origine de cette référence.
+L’application Mac 1.6.0 porte la signature Developer ID de TellMePlus SA et le ticket de notarisation d’Apple. Le fichier `.command` autonome est sans signature. L’application vérifie le script intégré avant de le lancer. Si vous enregistrez un rapport, choisissez un dossier privé non synchronisé. Vérifiez le code avant utilisation. En cas d’alerte, conservez les protections de macOS et suivez [les recommandations d’Apple](https://support.apple.com/fr-fr/102445). Une empreinte SHA-256 identique confirme l’intégrité du fichier par rapport à la référence choisie. Vérifiez aussi l’origine de cette référence.
 
-### Signaler un problème de sécurité du script
+### Signaler un problème de sécurité de l’outil
 
 Si le dépôt le permet, utilisez le [signalement privé de GitHub](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately). Sinon, ouvrez une discussion publique pour demander uniquement un moyen de contact privé. Réservez les détails à l’échange confidentiel. Précisez la version, les conséquences possibles et un exemple minimal sur des données inventées.
 

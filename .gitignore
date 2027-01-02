@@ -20,3 +20,5 @@ JMC-Privacy-Inspector-*.txt
 /Diagnostic-*.txt
 reports/
 dist/
+*.app/
+*.xcarchive/

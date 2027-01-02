@@ -1,6 +1,6 @@
 SYNTHETIC EXAMPLE • No Mac was scanned
 
-JMC Privacy Inspector    |    2027-01-01    |    v1.5.0
+JMC Privacy Inspector    |    2027-01-01    |    v1.6.0
 Current user • Read-only scan • No data sent by this script
 Partial scan. See the limitations at the end of this report.
 

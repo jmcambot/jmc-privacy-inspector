@@ -2,13 +2,23 @@
 
 *for macOS*　 ·　 **English** · [Français](README.fr.md)　 |　 [Sample report](examples/report.en.txt) · [Source code](JMC-Privacy-Inspector.command) · [Technical reference](docs/technical.en.md)
 
-![macOS · Perl 5 · English and French · 128 tests with synthetic data · No uploads · MIT](docs/status.en.svg)
+![macOS · Perl 5 · English and French · 136 tests with synthetic data · No uploads · MIT](docs/status.en.svg)
 
 **What traces of Claude and Codex remain on my Mac?** I wrote this tool to see what my Mac keeps after I update or remove an app.
 
-**The check runs in read-only mode.** It contacts no servers, changes no settings and deletes nothing. You can read the results in Terminal and quit without saving them.
+**The check runs in read-only mode.** It contacts no servers, changes no settings and deletes nothing. You can read the results and quit without saving a report.
 
-## What’s new in 1.5.0
+## New in 1.6.0 · A native Mac app
+
+**[Download the Mac app (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.6.0/jmc-privacy-inspector-1.6.0-macOS.zip)** · [SHA-256 checksum](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.6.0/jmc-privacy-inspector-1.6.0-macOS.zip.sha256)
+
+For Intel and Apple silicon Macs running macOS 13 or later with system Perl. The app is signed with the Developer ID of TellMePlus SA and notarized by Apple.
+
+1. Unzip the file and open **JMC Privacy Inspector.app**. macOS may ask you to confirm the first launch. Leave security protections enabled.
+2. Select **View sample** to explore a fictional report. Choose **Run check** when you want to examine your Mac. Both optional checks start off.
+3. Read **Scope and limitations**. You can decline macOS access requests. Switch between English and French without scanning again. **Save…** lets you choose a new text file in a private folder.
+
+## What the inspector checks
 
 - **MCP connections** · Which commands and addresses does Codex list for access to external tools? The report counts them by type, omitting names and addresses.
 - **Claude and Cursor** · Selected Codex logs may record a search for settings to import. The report distinguishes zero counts from positive ones.
@@ -28,15 +38,17 @@ The [fictional report](examples/report.en.txt) shows both optional checks. Count
 | A serial number term in an application | It may come from a component shared across operating systems. |
 | Possible title field in a Sift URL | This could be a generic label. The value stays hidden. |
 
-## Run the check
+## Source code and Terminal
 
-**[Download version 1.5.0 (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.5.0/jmc-privacy-inspector-1.5.0.zip)** · [SHA-256 checksum](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.5.0/jmc-privacy-inspector-1.5.0.zip.sha256)
+**[Download the 1.6.0 source code (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.6.0/jmc-privacy-inspector-1.6.0.zip)** · [SHA-256 checksum](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.6.0/jmc-privacy-inspector-1.6.0.zip.sha256)
 
-1. Unzip the download and open **jmc-privacy-inspector-1.5.0**. The [plain-text script](JMC-Privacy-Inspector.command) is unsigned and has not been notarized. On a work Mac, follow your IT team’s guidance.
+The source archive includes the [native app and build instructions](native/README.md). To use the standalone script in Terminal, follow these steps.
+
+1. Unzip the download and open **jmc-privacy-inspector-1.6.0**. The [plain-text script](JMC-Privacy-Inspector.command) is unsigned and has not been notarized. On a work Mac, follow your IT team’s guidance.
 2. Double-click **JMC-Privacy-Inspector.command**. If macOS prevents it from opening, keep the protections enabled and have the file checked. You can decline requests for access to protected data.
 3. Read the results in Terminal, especially **Scope and limitations**. You can leave browsers open. Reading large caches may take a few minutes.
 
-| At the menu | What happens |
+| In the Terminal menu | What happens |
 | --- | --- |
 | **Return** | Quit without saving. This is the default. |
 | **R** then **Return** | Save a text report in your home folder. In Finder, press **⇧⌘H** to find it. |

@@ -2,13 +2,23 @@
 
 *pour macOS*　 ·　 [English](README.md) · **Français**　 |　 [Exemple de rapport](examples/report.fr.txt) · [Code source](JMC-Privacy-Inspector.command) · [Fiche technique](docs/technical.fr.md)
 
-![macOS · Perl 5 · Français et anglais · 128 tests sur données fictives · Sans envoi · MIT](docs/status.fr.svg)
+![macOS · Perl 5 · Français et anglais · 136 tests sur données fictives · Sans envoi · MIT](docs/status.fr.svg)
 
 **Quelles traces de Claude et de Codex restent sur mon Mac ?** J’ai créé cet outil pour voir ce que mon Mac conserve après une mise à jour ou une désinstallation.
 
-**Le diagnostic s’exécute en lecture seule.** Il ne contacte aucun serveur, ne modifie aucun réglage et ne supprime rien. Vous pouvez lire le résultat dans Terminal et quitter sans l’enregistrer.
+**Le diagnostic s’exécute en lecture seule.** Il ne contacte aucun serveur, ne modifie aucun réglage et ne supprime rien. Vous pouvez consulter le résultat et quitter sans l’enregistrer.
 
-## Les nouveautés de la version 1.5.0
+## Nouveauté de la version 1.6.0 · Une application Mac native
+
+**[Télécharger l’application Mac (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.6.0/jmc-privacy-inspector-1.6.0-macOS.zip)** · [Empreinte SHA-256](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.6.0/jmc-privacy-inspector-1.6.0-macOS.zip.sha256)
+
+Pour Mac Intel et Apple Silicon sous macOS 13 ou ultérieur avec le Perl du système. L’application est signée avec le certificat Developer ID de TellMePlus SA et notarisée par Apple.
+
+1. Décompressez le ZIP et ouvrez **JMC Privacy Inspector.app**. macOS peut demander une confirmation à la première ouverture. Gardez ses protections actives.
+2. Cliquez sur **Voir un exemple** pour découvrir un rapport fictif. Choisissez **Lancer le diagnostic** pour examiner votre Mac. Les deux contrôles facultatifs sont désactivés par défaut.
+3. Consultez **Portée et limites**. Vous pouvez refuser les demandes d’accès de macOS et changer la langue du rapport sans relancer le diagnostic. **Enregistrer…** permet de créer un fichier texte dans un dossier privé de votre choix.
+
+## Ce que vérifie le diagnostic
 
 - **Connexions MCP** · Quelles commandes et adresses sont déclarées dans Codex pour accéder à des outils externes ? Le rapport les compte par type, sans afficher les noms ni les adresses.
 - **Claude et Cursor** · Certains journaux de Codex indiquent si une recherche de réglages à importer a eu lieu. Le rapport distingue les compteurs nuls des compteurs positifs.
@@ -28,15 +38,17 @@ Le [rapport fictif](examples/report.fr.txt) montre les deux contrôles facultati
 | Terme lié au numéro de série dans une application | Il peut provenir d’un composant partagé entre plusieurs systèmes. |
 | Champ de titre possible dans une adresse Sift | Un libellé générique est possible. Le rapport masque sa valeur. |
 
-## Lancer le diagnostic
+## Code source et Terminal
 
-**[Télécharger le ZIP 1.5.0](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.5.0/jmc-privacy-inspector-1.5.0.zip)** · [Empreinte SHA-256](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.5.0/jmc-privacy-inspector-1.5.0.zip.sha256)
+**[Télécharger les sources 1.6.0 (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.6.0/jmc-privacy-inspector-1.6.0.zip)** · [Empreinte SHA-256](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.6.0/jmc-privacy-inspector-1.6.0.zip.sha256)
 
-1. Décompressez le ZIP et ouvrez le dossier **jmc-privacy-inspector-1.5.0**. Le [script en texte clair](JMC-Privacy-Inspector.command) est sans signature ni notarisation. Sur un Mac professionnel, suivez les consignes du service informatique.
+L’archive contient [les sources de l’application et les instructions de compilation](native/README.md). Pour utiliser le script autonome dans Terminal, suivez ces étapes.
+
+1. Décompressez le ZIP et ouvrez le dossier **jmc-privacy-inspector-1.6.0**. Le [script en texte clair](JMC-Privacy-Inspector.command) est sans signature ni notarisation. Sur un Mac professionnel, suivez les consignes du service informatique.
 2. Double-cliquez sur **JMC-Privacy-Inspector.command**. Si macOS empêche l’ouverture, gardez ses protections actives et faites vérifier le fichier. Vous pouvez refuser l’accès aux données protégées.
 3. Lisez le résultat dans Terminal, en particulier la rubrique **Portée et limites**. Vous pouvez laisser les navigateurs ouverts. La lecture des caches peut prendre quelques minutes.
 
-| Au menu | Effet de votre choix |
+| Dans le menu de Terminal | Effet de votre choix |
 | --- | --- |
 | **Entrée** | Quitter sans enregistrer. C’est le choix par défaut. |
 | **R** puis **Entrée** | Enregistrer un rapport texte dans votre dossier personnel. Dans le Finder, utilisez **⇧⌘H** pour le retrouver. |

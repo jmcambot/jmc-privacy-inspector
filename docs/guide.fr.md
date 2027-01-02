@@ -1,6 +1,8 @@
 # JMC Privacy Inspector · Guide facultatif
 
-**Version 1.5.0** *pour macOS* · [Présentation](../README.fr.md) · [Fiche technique](technical.fr.md) · [English guide](guide.en.md)
+**Version 1.6.0** *pour macOS* · [Présentation](../README.fr.md) · [Fiche technique](technical.fr.md) · [English guide](guide.en.md)
+
+Dans l’application Mac, **Voir un exemple** présente des données fictives. Après un diagnostic, consultez **Portée et limites** pour connaître les sources qui ont pu être lues. Si vous refusez un accès, vous pouvez conserver un résultat partiel. Le menu **G** appartient à la version Terminal.
 
 **Vous pouvez conserver Claude Desktop et ne rien changer à vos réglages.** Ce guide reprend les cinq rubriques du menu **G**. Leur consultation est facultative et ne déclenche aucune action. L’outil n’installe aucune mise à jour, n’efface aucune donnée et ne désinstalle aucune application.
 

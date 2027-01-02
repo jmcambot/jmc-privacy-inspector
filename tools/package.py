@@ -18,7 +18,8 @@ FILES = (
     "docs/guide.en.md", "docs/guide.fr.md", "docs/status.en.svg", "docs/status.fr.svg",
     "docs/technical.en.md", "docs/technical.fr.md",
     "examples/synthetic.json", "examples/report.en.txt", "examples/report.fr.txt",
-    "tests/test_choices.py", "tests/test_languages.py", "tests/test_release.py",
+    "native/Inspector.swift", "native/Icon.swift", "native/build.py", "native/README.md",
+    "tests/test_native.py", "tests/test_choices.py", "tests/test_languages.py", "tests/test_release.py",
     "tests/test_scan.py", "tools/example.pl", "tools/package.py",
 )
 

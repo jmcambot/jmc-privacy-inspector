@@ -1,14 +1,20 @@
 # JMC Privacy Inspector · Fiche technique
 
-**Version 1.5.0** *pour macOS* · [Présentation](../README.fr.md) · [Guide d’utilisation](guide.fr.md) · [Technical reference in English](technical.en.md) · [English overview](../README.md) · [English guide](guide.en.md)
+**Version 1.6.0** *pour macOS* · [Présentation](../README.fr.md) · [Guide d’utilisation](guide.fr.md) · [Technical reference in English](technical.en.md) · [English overview](../README.md) · [English guide](guide.en.md)
 
 JMC Privacy Inspector examine des traces locales associées à Claude Desktop, dont certains noms de fichiers liés à Umber Finch. Il présente séparément les traces web concernant `s-cdn.anthropic.com`. Il relève aussi les entrées explicites pour cet hôte dans le fichier hosts du Mac. Il examine séparément quelques traces locales de Codex, notamment dans les journaux de l’application de bureau.
 
 **Une trace web ne permet pas de conclure au lancement de Claude Desktop ou à l’activation d’Umber Finch.** Les constats ne prouvent ni collecte ni transmission de données. Vous pouvez conserver l’application et vos réglages. Pour les mises à jour, privilégiez la [page officielle de téléchargement de Claude Desktop](https://claude.ai/download) ou le canal de votre service informatique. Si vous devez préserver l’état actuel du Mac pour examen, laissez les fichiers d’origine en place avant toute intervention.
 
+## Application native
+
+L’[application SwiftUI](../native/README.md) fonctionne sur Mac Intel et Apple Silicon à partir de macOS 13. L’application de distribution est signée par TellMePlus SA et notarisée par Apple. Elle vérifie l’empreinte SHA-256 du script intégré, puis le lance avec `/usr/bin/perl -T` sans passer par un interpréteur de commandes. Les deux versions utilisent les mêmes outils système.
+
+Le mode interne `--app-output` fournit les champs JSON `version`, `partial`, `fr` et `en` par un canal local entre les deux processus. Les deux textes décrivent le même diagnostic. L’exemple utilise des données fictives intégrées. L’enregistrement crée un nouveau fichier texte avec des droits de 0600 ou plus restrictifs. L’application ne remplace aucun rapport existant.
+
 ## Lancer le diagnostic
 
-Vérifiez la provenance du script et examinez son code en texte clair avant de l’exécuter. Le script est distribué sans signature ni notarisation. Si vous diffusez une archive, comparez son empreinte à une valeur obtenue par un canal indépendant de confiance. Faites un essai sur un Mac représentatif en appliquant vos règles de sécurité habituelles. Ne contournez pas les protections de macOS.
+Vérifiez la provenance du script et examinez son code en texte clair avant de l’exécuter. Le script autonome est distribué sans signature ni notarisation. Si vous diffusez une archive, comparez son empreinte à une valeur obtenue par un canal indépendant de confiance. Faites un essai sur un Mac représentatif en appliquant vos règles de sécurité habituelles. Ne contournez pas les protections de macOS.
 
 Depuis la racine du projet, ouvrez le Terminal dans la session de la personne concernée, sans `sudo`. La première commande vérifie la syntaxe Perl. Les suivantes sont des exemples de lancements indépendants.
 
@@ -51,7 +57,7 @@ Le diagnostic refuse le compte root et les sessions dont les identifiants utilis
 | `1` | Échec de l’exécution ou de l’enregistrement demandé. Le texte du rapport peut déjà avoir été affiché. |
 | `64` | Arguments de ligne de commande invalides. |
 
-Pour automatiser le traitement, choisissez `--json` et vérifiez d’abord le code de sortie. La version 1.5 utilise les mêmes champs JSON de premier niveau et les libellés de sources français d’origine dans les deux langues. Elle prévoit 74 codes de constat et 15 motifs d’avertissement. Examinez `partial`, `warnings` et `coverage` avant `findings`. Un compteur absent signifie uniquement qu’aucune occurrence n’a été relevée dans les sources examinées.
+Pour automatiser le traitement, choisissez `--json` et vérifiez d’abord le code de sortie. La version 1.6 utilise les mêmes champs JSON de premier niveau et les libellés de sources français d’origine dans les deux langues. Elle prévoit 74 codes de constat et 15 motifs d’avertissement. Examinez `partial`, `warnings` et `coverage` avant `findings`. Un compteur absent signifie uniquement qu’aucune occurrence n’a été relevée dans les sources examinées.
 
 | Champ | Interprétation |
 |---|---|

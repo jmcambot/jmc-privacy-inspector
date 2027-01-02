@@ -1,6 +1,8 @@
 # JMC Privacy Inspector · Optional guide
 
-**Version 1.5.0** *for macOS* · [Overview](../README.md) · [Technical reference](technical.en.md) · [Guide en français](guide.fr.md)
+**Version 1.6.0** *for macOS* · [Overview](../README.md) · [Technical reference](technical.en.md) · [Guide en français](guide.fr.md)
+
+In the Mac app, **View sample** displays fictional data. After a check, review **Scope and limitations** to see which sources could be read. Declining access can leave you with a partial result. Menu **G** belongs to the Terminal edition.
 
 **You can keep Claude Desktop and leave your settings unchanged.** This guide explains the five topics in menu **G**. Each topic is optional. Reading it makes no changes. The inspector does not install updates, clear data or remove applications.
 

@@ -1,6 +1,6 @@
 EXEMPLE FICTIF • Aucun Mac analysé
 
-JMC Privacy Inspector    |    2027-01-01    |    v1.5.0
+JMC Privacy Inspector    |    2027-01-01    |    v1.6.0
 Session courante • Lecture seule • Aucune transmission par le script
 Contrôle partiel. Voir les limites en fin de rapport.
 
