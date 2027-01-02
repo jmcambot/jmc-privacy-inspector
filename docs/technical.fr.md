@@ -1,10 +1,18 @@
 # JMC Privacy Inspector · Fiche technique
 
-**Version 1.7.0** *pour macOS* · [Présentation](../README.fr.md) · [Guide d’utilisation](guide.fr.md) · [Technical reference in English](technical.en.md) · [English overview](../README.md) · [English guide](guide.en.md)
+**Version 1.7.1** *pour macOS* · [Présentation](../README.fr.md) · [Guide d’utilisation](guide.fr.md) · [Technical reference in English](technical.en.md) · [English overview](../README.md) · [English guide](guide.en.md)
 
 JMC Privacy Inspector examine des traces locales associées à Claude Desktop, dont certains noms de fichiers liés à Umber Finch. Il présente séparément les traces web concernant `s-cdn.anthropic.com`. Il relève aussi les entrées explicites pour cet hôte dans le fichier hosts du Mac. Il examine séparément quelques traces locales de Codex, notamment dans les journaux de l’application de bureau.
 
 **Une trace web ne permet pas de conclure au lancement de Claude Desktop ou à l’activation d’Umber Finch.** Les constats ne prouvent ni collecte ni transmission de données. Vous pouvez conserver l’application et vos réglages. Pour les mises à jour, privilégiez la [page officielle de téléchargement de Claude Desktop](https://claude.ai/download) ou le canal de votre service informatique. Si vous devez préserver l’état actuel du Mac pour examen, laissez les fichiers d’origine en place avant toute intervention.
+
+## Bilan du diagnostic
+
+La sortie `--json` ajoute `verdict` avec la valeur `green`, `orange`, `red` ou `unknown`. Le moteur produit le même bilan dans les deux rapports texte. Le format des relevés comparables reste `jmc-1.7`. Une comparaison ne constitue pas un nouveau diagnostic et ne reçoit aucun tampon.
+
+Les entrées redirigées vers une adresse de bouclage ou non spécifiée et une autre adresse valide pour la même famille déclenchent `hosts_conflict_v4` ou `hosts_conflict_v6` dans `coverage`. Ce conflit est le seul motif rouge et reste prioritaire si le contrôle est partiel. Une redirection sur une seule famille ou une autre adresse demande vérification. Ni la présence d’une double redirection locale ni son absence ne constitue une alerte en soi.
+
+Le résultat et la couverture sont indépendants. Si aucun signal n’appelle de vérification, un contrôle partiel affiche « Aucun problème détecté » uniquement pour les éléments accessibles. Si les compteurs ne confirment la lecture d’aucune source applicative, de navigateur, de démarrage, de réglages ou de compétence, un contrôle partiel sans signal affiche « Non concluant ». Les vérifications de hosts et des processus ne suffisent pas à elles seules dans ce cas. Le contrôle individuel d’un SKILL.md porte uniquement sur le fichier choisi. Aucun tampon n’atteste l’absence de logiciel malveillant.
 
 ## Compétences, autorisations et comparaison
 
@@ -17,7 +25,7 @@ Les options `--skills` et `--agents` sont indépendantes. Elles ne lancent ni le
 | Code | Un comptage par motif et fichier |
 |---|---|
 | `SK_BIDI` | Contrôles Unicode pouvant changer le sens de lecture. |
-| `SK_INVISIBLE` | Certains caractères invisibles, espaces sans chasse et balises Unicode. La marque UTF-8 initiale est ignorée. |
+| `SK_INVISIBLE` | Certains caractères invisibles, espaces sans chasse et balises Unicode. La marque UTF-8 initiale est ignorée. Les jointures U+200D sont ignorées uniquement dans les séquences complètes d’emojis répertoriées par Unicode (RGI Emoji ZWJ, version 18.0). Le script inclut une copie des séquences sous licence Unicode V3. Les autres caractères ciblés et les consignes restent contrôlés, même à côté d’un emoji. [Unicode](https://www.unicode.org/Public/emoji/latest/emoji-zwj-sequences.txt) |
 | `SK_OVERRIDE` | Formulations françaises ou anglaises invitant à ignorer des instructions. |
 | `SK_SECRET` | Verbe d’envoi proche d’une référence à des identifiants ou à des secrets. |
 | `SK_PIPE` | Forme textuelle associant téléchargement et interpréteur de commandes. |
@@ -47,9 +55,13 @@ Les modes internes `--app-skill` et `--app-compare` rendent les deux langues. Le
 
 ## Application native
 
-L’[application SwiftUI](../native/README.md) fonctionne sur Mac Intel et Apple Silicon à partir de macOS 13. L’application de distribution est signée par TellMePlus SA et notarisée par Apple. Elle vérifie l’empreinte SHA-256 du script intégré, puis le lance avec `/usr/bin/perl -T` sans passer par un interpréteur de commandes. Les deux versions utilisent les mêmes outils système.
+L’[application SwiftUI](../native/README.md) fonctionne sur Mac Intel et Apple Silicon à partir de macOS 13. L’application de distribution 1.7.1 est signée par TellMePlus SA et notarisée par Apple. Elle vérifie l’empreinte SHA-256 du script intégré, puis le lance avec `/usr/bin/perl -T` sans passer par un interpréteur de commandes. Les deux versions utilisent les mêmes outils système.
 
 Le mode interne `--app-output` fournit les champs JSON `version`, `partial`, `snapshot`, `fr` et `en` par un canal local entre les deux processus. Les deux textes décrivent le même diagnostic. L’exemple utilise des données fictives intégrées. L’enregistrement crée un nouveau fichier texte avec des droits de 0600 ou plus restrictifs. L’application ne remplace aucun rapport existant.
+
+Le mode interne peut aussi fournir `permissions` avec une empreinte SHA-256 calculée par `Digest::SHA`, la liste des droits concernés et les deux traductions du rapport après confirmation. La case est proposée après lecture des réglages des agents sans erreur. Elle couvre uniquement les catégories `AG_EDIT`, `AG_NETWORK`, `AG_APPROVAL`, `AG_FULL`, `AG_BYPASS` et `AG_WIDE` affichées. Les modes personnalisés et les déclencheurs restent à vérifier.
+
+La confirmation facultative mémorise une seule empreinte dans les préférences macOS du compte sur ce Mac. Le calcul inclut les valeurs des clés de droits Codex reconnues, les objets d’autorisations ou d’outils JSON, les modes et les déclencheurs lus. Une configuration différente ne correspond plus à l’empreinte. Aucun chemin, rapport ou contenu de réglage n’est stocké dans cette préférence. Le rapport texte reflète la confirmation et les droits observés. Les relevés JSON et le script autonome restent indépendants de ce choix. Une baisse du nombre d’alertes ne signifie aucun changement des droits effectifs.
 
 ## Lancer le diagnostic
 
@@ -96,12 +108,13 @@ Le diagnostic refuse le compte root et les sessions dont les identifiants utilis
 | `1` | Échec de l’exécution ou de l’enregistrement demandé. Le texte du rapport peut déjà avoir été affiché. |
 | `64` | Arguments de ligne de commande invalides. |
 
-Pour automatiser le traitement, choisissez `--json` et vérifiez d’abord le code de sortie. La version 1.7 utilise les mêmes champs JSON de premier niveau et les libellés de sources français d’origine dans les deux langues. Elle prévoit 90 codes de constat et 15 motifs d’avertissement. Examinez `partial`, `warnings` et `coverage` avant `findings`. Un compteur absent signifie uniquement qu’aucune occurrence n’a été relevée dans les sources examinées.
+Pour automatiser le traitement, choisissez `--json` et vérifiez d’abord le code de sortie. La version 1.7.1 ajoute le champ `verdict` et garde les libellés de sources français d’origine dans les deux langues. Elle prévoit 90 codes de constat et 15 motifs d’avertissement. Examinez `partial`, `warnings` et `coverage` avant `findings`. Un compteur absent signifie uniquement qu’aucune occurrence n’a été relevée dans les sources examinées.
 
 | Champ | Interprétation |
 |---|---|
 | `version`, `date` | Version du diagnostic et date locale de l’exécution. |
-| `partial` | Entier `1` dès qu’un avertissement est enregistré, sinon `0`. La valeur `0` n’exclut pas les sources ou formats non pris en charge. |
+| `verdict` | `green` pour les éléments examinés, `orange` pour une observation à vérifier, `red` pour un conflit local, `unknown` si les données sont insuffisantes. |
+| `partial` | Entier `1` en cas d’avertissement, de lecture impossible de hosts ou des processus, ou de contrôle facultatif demandé sans donnée exploitable. Sinon `0`. Lisez ce champ même si le résultat est vert. |
 | `warnings` | Nombre d’avertissements par motif et par source. Une source peut en générer plusieurs. |
 | `coverage` | Compteurs du travail réalisé, dont `cache_keys`, `cache_dirs`, `databases`, `states`, `firefox`, `log`, `launch`, `bridges`, `ps` et `hosts`. |
 | `findings` | Comptages positifs par code d’indicateur et par source. Utilisez les codes pour l’automatisation. |
@@ -228,7 +241,7 @@ Le diagnostic lit `/private/etc/hosts` et compte les entrées explicites pour le
 
 Le script examine localement certaines clés de cache, entrées d’historique, données réseau et journaux applicatifs. Le rapport exclut les URL brutes, paramètres de requête, identifiants de compte, chemins nominatifs, valeurs de cookies, titres de pages et textes des journaux. Les dates, compteurs, versions et noms de navigateurs restent sensibles. Limitez la diffusion du rapport aux destinataires autorisés et évitez de transmettre les bases sources.
 
-Le script exclut les liens symboliques. Il n’examine ni le trousseau, ni les autorisations de confidentialité macOS, ni les journaux unifiés, ni le registre complet des tâches d’arrière-plan, ni les messageries, projets, réglages autonomes de Claude Code ou extensions de VS Code. Il ne lance aucune application inspectée. Le rapport facultatif est le seul fichier que l’outil crée.
+Le script exclut les liens symboliques. Il n’examine ni le trousseau, ni les autorisations de confidentialité macOS, ni les journaux unifiés, ni le registre complet des tâches d’arrière-plan, ni les messageries, projets, réglages autonomes de Claude Code ou extensions de VS Code. Il ne lance aucune application inspectée. Le script autonome n’écrit sur disque que sur demande de rapport.
 
 Les requêtes SQLite fournissent des agrégats en lecture seule et en mode `immutable`. Des changements récents dans un journal d’écriture anticipée (WAL) peuvent manquer. Les fichiers peuvent changer pendant le contrôle. Une exécution réussie ne permet pas d’exclure une activité ancienne.
 

@@ -1,5 +1,6 @@
 """Build the universal macOS viewer without contacting Apple or running a scan."""
 import argparse
+import datetime
 import hashlib
 from pathlib import Path
 import plistlib
@@ -37,10 +38,12 @@ def build(dest, preview=False):
             (res / (lang + ".lproj") / "InfoPlist.strings").write_text('CFBundleDisplayName = "JMC Privacy Inspector";\n')
             shutil.copyfile(ROOT / "examples" / ("report." + lang + ".txt"), res / ("Example-" + lang + ".txt"))
         shutil.copyfile(ROOT / "LICENSE", res / "LICENSE")
-        info = dict(CFBundleName=NAME, CFBundleDisplayName=NAME, CFBundleDevelopmentRegion="en",
+        shutil.copyfile(NATIVE / "About.jpg", res / "About.jpg")
+        info = dict(InspectorBuildDate=datetime.datetime.combine(datetime.date.today(),datetime.time()),
+                    CFBundleName=NAME, CFBundleDisplayName=NAME, CFBundleDevelopmentRegion="en",
                     CFBundleIdentifier="com.jmcambot.privacy-inspector", CFBundleExecutable=exe.name,
                     CFBundlePackageType="APPL", CFBundleInfoDictionaryVersion="6.0", CFBundleIconFile="AppIcon",
-                    CFBundleShortVersionString=version, CFBundleVersion="170", CFBundleLocalizations=["en","fr"],
+                    CFBundleShortVersionString=version, CFBundleVersion="175", CFBundleLocalizations=["en","fr"],
                     LSMinimumSystemVersion="13.0", NSHighResolutionCapable=True, NSPrincipalClass="NSApplication",
                     NSHumanReadableCopyright="© Jean-Michel Cambot · MIT",
                     InspectorSHA256=hashlib.sha256(SCRIPT.read_bytes()).hexdigest())

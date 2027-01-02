@@ -1,6 +1,32 @@
 # JMC Privacy Inspector · Optional guide
 
-**Version 1.7.0** *for macOS* · [Overview](../README.md) · [Technical reference](technical.en.md) · [Guide en français](guide.fr.md)
+**Version 1.7.1** *for macOS* · [Overview](../README.md) · [Technical reference](technical.en.md) · [Guide en français](guide.fr.md)
+
+## Reading the stamp
+
+The stamp summarizes the findings. A separate amber **Partial scan** label indicates that some items could not be checked. Click it to see the limitations in section 12.
+
+- 🟢 **All clear** · The scan covered the selected scope and found no warning signs.
+- 🟢 **No issues detected** · The scan was partial. No warning signs were found in the items the inspector could check.
+- 🟠 **Review needed** · An observation needs context or a permission warrants confirmation. A record alone does not establish a transfer.
+- 🔴 **Problem** · Two entries in hosts conflict for the same domain and address family.
+- ⚪ **Inconclusive** · Too little data was available to draw a conclusion.
+
+Disabled checks are outside the selected scope.
+
+The **s-cdn.anthropic.com** row jumps to section 4. It describes IPv4 and IPv6 redirections found in hosts. Absence of a rule is neutral. The inspector does not change networking, count connection attempts or infer data transfers from these entries.
+
+The **I chose these permissions** checkbox is at the top of **Review permissions**, above the list of permissions. They remain visible in section 10. When they are the only reason for a warning, the stamp turns green. The Partial scan label remains visible when applicable. A change to recognized permissions requires a new confirmation.
+
+The app remembers only a fingerprint of permission settings for your account on this Mac. Uncheck the box or choose **Forget permission confirmation** on the home screen. Agent permissions stay unchanged.
+
+Click the logo to open **About** and see the version, build number, date and author.
+
+**Enable all checks** selects all four optional checks and expands the advanced options. Adjust individual switches or choose **Deselect all**. Only **Run check** starts a scan of your Mac.
+
+Joiners in recognized emoji such as 🏃‍♂️ no longer trigger a warning on their own in SKILL.md files. Other targeted invisible characters are still flagged.
+
+Choose **How can I block this domain?** below the stamp or in section 4 to open an offline guide. It explains possible effects, manual steps, verification and how to undo the change. The guide never asks for administrator privileges or changes settings.
 
 ## Before and after an update
 
@@ -15,7 +41,7 @@ Only JMC 1.7 snapshots are supported. Earlier text reports and the detailed `--j
 
 Use **Check one SKILL.md…** to select a local file without scanning the Mac. The optional scan covers the folders listed in the technical reference. It never follows instructions. Findings are grouped by family without filenames or excerpts. To narrow down a concern, inspect one file at a time.
 
-Review the original text in an editor that reveals invisible characters. Emoji, quotes and security examples can match. For agents, check whether you intended to grant the reported access. A declared permission does not establish use. No control changes settings.
+Review the original text in an editor that reveals invisible characters. Emoji, quotes and security examples can match. For agents, check whether you intended to grant the reported access. A declared permission does not establish use. No control changes agent permissions.
 
 ## Terminal menu guide
 
@@ -101,6 +127,21 @@ If you decide to change a setting, record its original value. Change one item yo
 These observations can overlap. A single cache entry may appear in several counts. The displayed dates describe changes to cache files and may differ from the date of the original request. A hosts file entry describes local configuration only. The inspector leaves it unchanged and performs no network test.
 
 **Web records and Umber Finch markers are separate.** For Umber Finch, the inspector checks selected file names and a phrase in local app logs. These observations cannot establish activation, collection or transmission. An empty result cannot rule out past activity.
+
+### How can I block this domain?
+
+Blocking is optional. The button below the stamp or in section 4 opens an information sheet only. The app runs no blocking commands. A redirection in `/etc/hosts` affects everyone on this Mac. Some Claude resources may stop loading. Only the exact name shown is targeted.
+
+1. Check section 4 of an actual scan. If a rule already exists, the check was incomplete or your Mac is managed, consult your IT team. If you are unsure how to edit and restore this system file, leave it unchanged.
+2. If you administer this Mac and choose to proceed, back up `/etc/hosts` to a private location first. In Finder, press **⇧⌘G** and enter `/etc`. Open `hosts` with a plain text editor authorized to edit the file. If the editor offers to create a copy, stop.
+3. Append only the following two lines. Keep all other entries intact and save under the original name without an extension. These are file entries. Do not run them as commands.
+
+```text
+0.0.0.0  s-cdn.anthropic.com
+::       s-cdn.anthropic.com
+```
+
+**Check and undo** — Run the check again and confirm that section 4 shows both IPv4 and IPv6 redirections. To undo, remove only the two lines you added, save and repeat the check to confirm they are gone. Caches, existing connections and apps that handle DNS themselves can limit the effect of this rule. The inspector does not track connection attempts. See the macOS manual page `man 5 hosts` for the file format.
 
 ## 5. If you have already decided to stop using Claude Desktop
 

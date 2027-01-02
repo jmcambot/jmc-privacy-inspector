@@ -1,10 +1,18 @@
 # JMC Privacy Inspector · Technical reference
 
-**Version 1.7.0** *for macOS* · [Overview](../README.md) · [User guide](guide.en.md) · [Fiche technique en français](technical.fr.md) · [Accueil en français](../README.fr.md) · [Guide en français](guide.fr.md)
+**Version 1.7.1** *for macOS* · [Overview](../README.md) · [User guide](guide.en.md) · [Fiche technique en français](technical.fr.md) · [Accueil en français](../README.fr.md) · [Guide en français](guide.fr.md)
 
 JMC Privacy Inspector examines local records associated with Claude Desktop, including names related to Umber Finch. It reports web records for `s-cdn.anthropic.com` separately. It also notes explicit entries for that host in the local hosts file. It checks selected Codex records separately, including desktop app logs.
 
 **A web record cannot establish that Claude Desktop ran or that Umber Finch was active.** The findings do not establish data collection or transmission. You can keep the app and leave settings unchanged. For updates, use the [official Claude Desktop download page](https://claude.ai/download) or your IT team’s distribution channel. If you need to preserve the current state for review, leave the original files in place before making any changes.
+
+## Check status
+
+The `--json` result adds `verdict` with the value `green`, `orange`, `red` or `unknown`. The engine produces the same status in both text reports. Comparison snapshots retain the `jmc-1.7` schema. A comparison is not a new check and has no status stamp.
+
+A loopback or unspecified address alongside another valid address in the same family sets `hosts_conflict_v4` or `hosts_conflict_v6` in `coverage`. This conflict is the only red condition and takes precedence even with partial coverage. A single address family redirected or another address warrants review. Dual local redirection and absence of entries are neutral in themselves.
+
+Findings and coverage are independent. If nothing requires review, a partial scan shows “No issues detected” for the items it could check. If the counters show no readable app, browser, startup, settings or skill source, a partial scan without findings is “Inconclusive”. The hosts file and process list alone are insufficient in that case. Single SKILL.md checks apply only to that file. No stamp certifies the absence of malware.
 
 ## Skills, permissions and comparison
 
@@ -17,7 +25,7 @@ JMC Privacy Inspector examines local records associated with Claude Desktop, inc
 | Code | Counted once per pattern per file |
 |---|---|
 | `SK_BIDI` | Unicode controls that can affect reading order. |
-| `SK_INVISIBLE` | Selected invisible characters, zero-width spaces and Unicode tags. A leading UTF-8 byte order mark is ignored. |
+| `SK_INVISIBLE` | Selected invisible characters, zero-width spaces and Unicode tags. A leading UTF-8 byte order mark is ignored. U+200D joiners are exempt only in complete sequences listed by Unicode (RGI Emoji ZWJ, version 18.0). An offline copy of the sequence data is included in the script under Unicode License V3. Other targeted characters and instructions are still checked, even next to an emoji. [Unicode](https://www.unicode.org/Public/emoji/latest/emoji-zwj-sequences.txt) |
 | `SK_OVERRIDE` | Selected English or French phrases about ignoring previous instructions. |
 | `SK_SECRET` | Transfer wording near a reference to credentials or secrets. |
 | `SK_PIPE` | A download command piped to a shell in the text. |
@@ -47,9 +55,13 @@ Internal modes `--app-skill` and `--app-compare` return both languages. The latt
 
 ## Native application
 
-The [SwiftUI application](../native/README.md) runs on macOS 13 or later on Intel and Apple silicon. The release app is signed by TellMePlus SA and notarized by Apple. The app checks the SHA-256 digest of its bundled copy of the script, then runs it through `/usr/bin/perl -T` without a shell. The same system utilities are required for both editions.
+The [SwiftUI application](../native/README.md) runs on macOS 13 or later on Intel and Apple silicon. The 1.7.1 distribution app is signed by TellMePlus SA and notarized by Apple. The app checks the SHA-256 digest of its bundled copy of the script, then runs it through `/usr/bin/perl -T` without a shell. The same system utilities are required for both editions.
 
 The internal `--app-output` mode sends `version`, `partial`, `snapshot`, `fr` and `en` over a local pipe as JSON. Both texts describe the same check. Viewing a sample uses bundled fictional data. Saving creates a new text file with permissions of 0600 or stricter. The app never overwrites an existing report.
+
+The internal bridge may also provide `permissions` with a SHA-256 fingerprint computed by `Digest::SHA`, the affected permissions and both translations of the acknowledged report. The choice is available after reading agent settings without errors. It covers only the displayed categories `AG_EDIT`, `AG_NETWORK`, `AG_APPROVAL`, `AG_FULL`, `AG_BYPASS` and `AG_WIDE`. Custom modes and hooks still need review.
+
+Optional confirmation saves one fingerprint in macOS preferences for the current user on this Mac. Inputs include recognized Codex permission values, JSON permission or tool objects, modes and hooks read. Different settings no longer match. This preference stores no paths, reports or raw settings. The text report reflects confirmation and observed rights. JSON snapshots and the standalone script are independent of this preference. Fewer warnings do not indicate changed access.
 
 ## Running the check
 
@@ -96,12 +108,13 @@ The check refuses root and mismatched real and effective user IDs. It obtains th
 | `1` | Execution or requested file creation failed. A text report may already have appeared on screen. |
 | `64` | Invalid command-line arguments. |
 
-For automation, use `--json` and check the exit status first. Version 1.7 uses the same top-level JSON fields and original French source labels in both languages. It reports 90 possible finding codes and 15 possible warning codes. Read `partial`, `warnings` and `coverage` before interpreting `findings`. Treat a missing counter as zero observations only within the sources checked.
+For automation, use `--json` and check the exit status first. Version 1.7.1 adds the `verdict` field and keeps the original French source labels in both languages. It reports 90 possible finding codes and 15 possible warning codes. Read `partial`, `warnings` and `coverage` before interpreting `findings`. Treat a missing counter as zero observations only within the sources checked.
 
 | Field | Interpretation |
 |---|---|
 | `version`, `date` | Tool version and local date of the check. |
-| `partial` | Integer `1` if any warning was recorded, otherwise `0`. Unsupported sources can escape detection even with `0`. |
+| `verdict` | `green` for the items checked, `orange` for a finding to review, `red` for a local conflict, `unknown` for insufficient evidence. |
+| `partial` | Integer `1` for a warning, an unavailable hosts file or process list, or an enabled optional check with no usable data. Otherwise `0`. Read this field even when the verdict is green. |
 | `warnings` | Counts by reason and source. A source may generate several warnings. |
 | `coverage` | Work counters, including `cache_keys`, `cache_dirs`, `databases`, `states`, `firefox`, `log`, `launch`, `bridges`, `ps` and `hosts`. |
 | `findings` | Positive counts by indicator code and source. Use codes for automation. |
@@ -228,7 +241,7 @@ The script reads `/private/etc/hosts` and counts explicit entries for the exact 
 
 The script reads selected cache keys, history records, network state and application logs locally. Reports omit raw URLs, query parameters, account identifiers, personal paths, cookie values, page titles and log text. Treat dates, counts, versions and browser names as sensitive. Share only the report with authorized recipients. Avoid forwarding source databases.
 
-The check skips symbolic links. It does not inspect the Keychain, macOS privacy grants, unified logs, the full background task registry, mailboxes, project files, standalone Claude Code settings or VS Code extensions. It launches none of the inspected apps. The optional report is the only file the tool creates.
+The check skips symbolic links. It does not inspect the Keychain, macOS privacy grants, unified logs, the full background task registry, mailboxes, project files, standalone Claude Code settings or VS Code extensions. It launches none of the inspected apps. The standalone script writes to disk only on a report request.
 
 SQLite queries return aggregates in read-only, `immutable` mode. Recent changes in a write-ahead log (WAL) can be missing. The file set can change during the check. A successful run cannot rule out past activity.
 

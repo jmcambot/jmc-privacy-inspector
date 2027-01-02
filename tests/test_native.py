@@ -67,5 +67,33 @@ class NativeBridge(unittest.TestCase):
     def test_native_source_in_distribution(self):
         import runpy
         files=runpy.run_path(str(ROOT/"tools/package.py"))["inputs"]()
-        for name in ("Inspector.swift","Icon.swift","build.py","README.md"):
+        for name in ("Inspector.swift","Icon.swift","build.py","README.md","About.jpg"):
             self.assertEqual(files["native/"+name], (ROOT/"native"/name).read_bytes())
+
+
+class DomainGuide(unittest.TestCase):
+    def setUp(self):
+        src=(ROOT/"native/Inspector.swift").read_text()
+        self.guide, self.report=src.split("struct DomainGuide: View {",1)[1].split("struct ReportView: View {",1)
+        self.guide=self.guide.split("struct PermissionCard: View {",1)[0]
+        self.report=self.report.split("struct MainButton:",1)[0]
+
+    def test_information_only(self):
+        self.assertNotRegex(self.guide, r"Process\b|URLSession|FileManager|openURL|NSWorkspace|Link\(|Engine\.|sudo|\.write\(")
+        self.assertEqual(self.guide.count("Button("),1)
+        self.assertIn('Button(t("Fermer","Close")) { dismiss() }',self.guide)
+        self.assertIn(".onExitCommand { dismiss() }",self.guide)
+        self.assertIn("Button { showGuide=true }",self.report)
+        self.assertIn("DomainGuide(language:model.language)",self.report)
+        self.assertIn("stamp.rule != nil && domainIndex != nil",self.report)
+        self.assertIn("i==domainIndex && !diff",self.report)
+
+    def test_bilingual_steps_match_documented_entries(self):
+        entries="0.0.0.0  s-cdn.anthropic.com\n::       s-cdn.anthropic.com"
+        self.assertIn(entries.replace("\n",r"\n"),self.guide)
+        for lang,title in (("fr","Comment bloquer ce domaine ?"),("en","How can I block this domain?")):
+            doc=(ROOT/f"docs/guide.{lang}.md").read_text()
+            self.assertIn(title,self.guide)
+            self.assertIn("### "+title,doc)
+            self.assertIn(entries,doc)
+            self.assertIn("/etc/hosts",doc)

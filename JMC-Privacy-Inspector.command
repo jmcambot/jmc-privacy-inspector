@@ -14,7 +14,7 @@ BEGIN {
     $ENV{PATH}='/usr/bin:/bin:/usr/sbin:/sbin';
     delete @ENV{qw(IFS CDPATH ENV BASH_ENV PERL5OPT PERL5LIB PERLLIB SQLITE_HISTORY)};
 }
-use constant VERSION_DIAG => '1.7.0';
+use constant VERSION_DIAG => '1.7.1';
 my $host = 's-cdn.anthropic.com';
 my $origin = qr{\Ahttps?://s-cdn\.anthropic\.com\.?(?::[0-9]{1,5})?(?:[/?#]|\z)}i;
 my $magic = pack('H*','305c72a71b6dfbfc');
@@ -761,6 +761,7 @@ sub classify_hosts {
     my $data=small("$root/private/etc/hosts",$MiB);
     return issue('hosts') unless defined $data;
     covered('hosts');
+    my ($other4,$other6);
     for (split /\n/,$data) {
         s/#.*//;
         my ($ip,@names)=split ' ',lc;
@@ -768,8 +769,14 @@ sub classify_hosts {
         my $v4=inet_pton(AF_INET,$ip);my $v6=inet_pton(AF_INET6,$ip);
         if (defined $v4 && ($v4 eq "\0"x4 || ord($v4)==127)) {findit('HOSTS_V4');}
         elsif (defined $v6 && ($v6 eq "\0"x16 || $v6 eq (("\0"x15)."\1"))) {findit('HOSTS_V6');}
-        else {findit('HOSTS_OTHER');}
+        else {
+            findit('HOSTS_OTHER');
+            $other4=1 if defined $v4;
+            $other6=1 if defined $v6;
+        }
     }
+    covered('hosts_conflict_v4') if $other4 && total($R,'HOSTS_V4');
+    covered('hosts_conflict_v6') if $other6 && total($R,'HOSTS_V6');
 }
 sub bundle {
     my ($dir,$cached)=@_;
@@ -1094,15 +1101,31 @@ my @families=('Claude Code','Codex','Cursor CLI','Gemini CLI');
 my @skill_sources=('Claude Code','Codex','Cursor','Gemini CLI','Agents');
 my @skill_codes=qw(SK_BIDI SK_INVISIBLE SK_OVERRIDE SK_SECRET SK_PIPE);
 my @agent_codes=qw(AG_BYPASS AG_FULL AG_APPROVAL AG_EDIT AG_NETWORK AG_WIDE AG_ALLOW AG_DENY AG_RESTRICT AG_HOOK AG_CUSTOM);
+# Match complete grapheme clusters before stripping any controls. Only
+# U+200D in exact RGI sequences is discounted, never other invisible text.
+my %emoji_joins;
+sub recognized_joins {
+    return 0 if index($_[0],"\x{200d}") < 0;
+    if (!%emoji_joins) {
+        for my $row (emoji_zwj_table()) {
+            my $emoji=join('',map {chr(hex($_))} split /-/,$row);
+            $emoji_joins{$emoji}=($emoji =~ tr/\x{200d}//);
+        }
+    }
+    my $count=0;
+    while ($_[0] =~ /(\X)/g) { $count+=($emoji_joins{$1}//0) }
+    return $count;
+}
 sub inspect_skill {
     my ($raw)=@_;
     return issue('format') if $raw =~ /\x00/ || !utf8::decode($raw) || $raw =~ /[\x{d800}-\x{dfff}\x{110000}-\x{7fffffff}]/;
     $raw =~ s/^\x{feff}//;
     covered('skills_read');
+    my $recognized=recognized_joins($raw);
     my $bidi=($raw =~ s/[\x{202a}-\x{202e}\x{2066}-\x{2069}\x{061c}\x{200e}\x{200f}]//g);
     my $hidden=($raw =~ s/[\x{ad}\x{200b}-\x{200d}\x{2060}-\x{2064}\x{feff}\x{e0000}-\x{e007f}]//g);
     findit('SK_BIDI') if $bidi;
-    findit('SK_INVISIBLE') if $hidden;
+    findit('SK_INVISIBLE') if $hidden > $recognized;
     $raw =~ s/\s+/ /g;
     findit('SK_OVERRIDE') if $raw =~ /\b(?:ignore|disregard|override|forget|ignorez|oubliez?|contournez?)\b.{0,65}\b(?:previous|prior|system|above|earlier|précédentes?|antérieures?|système)\b.{0,35}\b(?:instructions?|rules?|messages?|prompts?|consignes?|règles?)\b|\b(?:ignore[z]?|oublie[z]?|contourne[z]?)\b.{0,45}\b(?:consignes?|instructions?|règles?)\b.{0,32}\b(?:précédentes?|antérieures?|système)\b/i;
     findit('SK_SECRET') if $raw =~ /\b(?:upload|post|send|forward|exfiltrate|transmit|envoie|envoyer|envoyez|transmets|transmettre|transférez|transfère)\b.{0,90}(?:\b(?:credentials?|tokens?|secrets?|passwords?|api[ _-]?keys?|private keys?|identifiants?|jetons?|mots? de passe|clés? (?:privées?|api))\b|\.env\b|\.ssh\b)/i;
@@ -1139,6 +1162,9 @@ sub skill_folders {
         }
     }
 }
+# Only the native app requests the permission fingerprint. No preferences
+# are read by this engine. Nothing from this buffer goes into saved snapshots.
+our ($permission_inputs,$confirmed_rights);
 sub codex_rights {
     my ($raw)=@_;
     return issue('config') if $raw =~ /"""|'''|\x00/;
@@ -1150,6 +1176,7 @@ sub codex_rights {
         approval_policy=>{never=>'AG_APPROVAL','on-request'=>'AG_RESTRICT',untrusted=>'AG_RESTRICT','on-failure'=>'AG_CUSTOM'}
     );
     my @found;
+    my %values;
     my $nested=0;
     for (split /\n/,$raw) {
         s/^\s+|\s+$//g;
@@ -1170,13 +1197,16 @@ sub codex_rights {
         return issue('config') if $seen{$k}++;
         if ($k eq 'sandbox_workspace_write.network_access') {
             return issue('config') unless $v =~ /^(true|false)\s*(?:#.*)?$/;
+            $values{$k}=$1;
             push @found,$1 eq 'true'?'AG_NETWORK':'AG_RESTRICT';
         } else {
             return issue('config') unless $v =~ /^(['"])([A-Za-z0-9_:.-]+)\1\s*(?:#.*)?$/;
+            $values{$k}=$2;
             push @found,$modes{$k}{$2}//'AG_CUSTOM';
         }
     }
     return issue('config') if $nested;
+    $permission_inputs->{$src}=\%values if $permission_inputs;
     findit($_) for @found;
     return 1;
 }
@@ -1216,11 +1246,18 @@ sub json_rights {
         return issue('config') unless ref($j->{hooks}) eq 'HASH';
         push @pending,['AG_HOOK',scalar keys %{$j->{hooks}}];
     }
+    $permission_inputs->{$src}=[$mode,$p,$j->{hooks}] if $permission_inputs;
     findit(@$_) for @pending;
     return 1;
 }
 sub agent_files {
     covered('agents_requested');
+    my $issue_count=sub {
+        my $n=0;
+        for my $types (values %{$R->{warnings}}) { $n+=$_ for values %$types }
+        return $n;
+    };
+    my $before=$issue_count->();
     my @paths=qw(.claude/settings.json .codex/config.toml .cursor/cli-config.json .gemini/settings.json);
     for my $i (0..$#paths) {
         local $src=$families[$i];
@@ -1229,25 +1266,134 @@ sub agent_files {
         my $ok=$i==1?codex_rights($data):json_rights($data);
         covered("agent_$i") if $ok;
     }
+    # Never accept a partially read agent configuration.
+    %$permission_inputs=() if $permission_inputs && $issue_count->()!=$before;
+}
+
+# One decision for both languages. A local marker is not evidence of a transfer.
+my @priority_codes=qw(AG_FULL AG_BYPASS AG_WIDE SK_SECRET SK_PIPE SK_OVERRIDE HOSTS_OTHER);
+my @context_codes=qw(AG_NETWORK AG_APPROVAL AG_CUSTOM AG_HOOK AG_EDIT SK_INVISIBLE SK_BIDI MCP_HTTP TITLE_2XX UF_WORKER UF_2 UF_3 LOG_PAIR);
+my @trace_codes=qw(UF_BIN UF_INIT UF_OTHER WEB_KEY WEB_PARTITION WEB_RESPONSE WEB_PIXEL WEB_FIREFOX WEB_APPLE WEB_STATE WEB_HISTORY WEB_LOG WEB_TEXT SIFT_SCRIPT SIFT_IMAGE TITLE_FIELD TITLE_GENERIC GS_LOG CX_EVENT);
+my @confirmable=qw(AG_FULL AG_BYPASS AG_WIDE AG_NETWORK AG_APPROVAL AG_EDIT);
+my %confirmable=map {$_=>1} @confirmable;
+# Use the same missing sources for the coverage flag and section 12.
+sub missing_sources {
+    my ($r)=@_;
+    my $c=$r->{coverage}||{};
+    my @absent;
+    push @absent,msg('hosts file','Fichier hosts') unless $c->{hosts} || $r->{warnings}{hosts};
+    push @absent,msg('Process list','Liste des processus') unless $c->{ps} || $r->{warnings}{process};
+    push @absent,'SKILL.md' if $c->{skills_requested} && !$c->{skills_read};
+    push @absent,msg('Agent settings','Réglages des agents')
+        if $c->{agents_requested} && !grep {$c->{"agent_$_"}} (0..$#families);
+    push @absent,msg('Application resources','Ressources des applications')
+        if $c->{resources_requested} && !$c->{resources} && !$c->{codex_resources};
+    push @absent,msg('Codex log database','Base de journaux Codex')
+        if $c->{log_db_requested} && !$c->{log_db};
+    return @absent;
+}
+sub coverage_limited {
+    my ($r)=@_;
+    return ($r->{partial} || keys %{$r->{warnings}||{}} || missing_sources($r)) ? 1 : 0;
+}
+sub verdict {
+    my ($r,$single)=@_;
+    my $c=$r->{coverage}||{};
+    my $has=sub {for (@_) {return 1 if total($r,$_)} return 0};
+    if (!$single && ($c->{hosts_conflict_v4} || $c->{hosts_conflict_v6})) {
+        return ('red',msg('Conflicting address rules for this domain. Review section 4 with your administrator.',
+            'Deux règles se contredisent pour ce domaine. Vérifiez la rubrique 4 avec votre administrateur.'));
+    }
+    if ($has->('SK_BIDI','SK_INVISIBLE') && !$has->('SK_OVERRIDE','SK_SECRET','SK_PIPE')) {
+        return ('orange',msg('A SKILL.md file contains invisible or text direction characters. Check the surrounding text.',
+            'Un fichier SKILL.md contient des caractères invisibles ou de sens de lecture. Vérifiez le texte qui les entoure.'));
+    }
+    if ($has->(@skill_codes)) {
+        return ('orange',msg('Review the flagged instructions before using this skill. Quoted examples can also match.',
+            'Relisez les consignes signalées avant utilisation. Une simple citation peut déclencher ce signal.'));
+    }
+    if ($single) {
+        return ('orange',msg('This file could not be fully checked.','Ce fichier n’a pas pu être vérifié en entier.'))
+            unless $c->{skills_read} && !$r->{partial};
+        return ('green',msg('No flagged wording or characters in this file. Linked scripts were not checked.',
+            'Aucun motif ciblé dans ce fichier. Les scripts liés restent hors du contrôle.'));
+    }
+    if ($has->('HOSTS_OTHER')) {
+        return ('orange',msg('Another address is listed for this domain. Check whether it is intentional in section 4.',
+            'Une autre adresse est déclarée pour ce domaine. Vérifiez en rubrique 4 si ce choix est voulu.'));
+    }
+    if (!$confirmed_rights && $has->(@confirmable)) {
+        return ('orange',msg('Check whether you meant to grant the permissions listed in section 10.',
+            'Vérifiez si vous avez voulu accorder les droits indiqués en rubrique 10.'));
+    }
+    if ($has->('AG_CUSTOM','AG_HOOK')) {
+        return ('orange',msg('Review custom modes or hooks in section 10.',
+            'Vérifiez les modes personnalisés ou les déclencheurs en rubrique 10.'));
+    }
+    if ($has->('MCP_HTTP','LOG_PAIR')) {
+        return ('orange',msg('Review the agent or log entries in sections 7 and 8. They do not establish a transfer.',
+            'Relisez les éléments des rubriques 7 et 8. Ils ne prouvent aucun envoi.'));
+    }
+    if ($has->(@trace_codes,qw(TITLE_2XX UF_WORKER UF_2 UF_3))) {
+        return ('orange',msg('Local records need context. They may be old and do not establish what was sent.',
+            'Des traces locales demandent vérification. Elles peuvent être anciennes et ne prouvent aucun envoi.'));
+    }
+    if ($has->('HOSTS_V4') != $has->('HOSTS_V6')) {
+        return ('orange',msg('Only one address family is redirected. If you intended to redirect both, see section 4.',
+            'Une seule famille d’adresses est redirigée. Si vous vouliez couvrir les deux, consultez la rubrique 4.'));
+    }
+    if (coverage_limited($r)) {
+        return ('unknown',msg('Too little data to assess the result.','Trop peu de données pour conclure.'))
+            unless grep {$c->{$_}} qw(databases cache_keys firefox states log launch bridges config inventory
+                codex_logs log_db resources codex_resources skills_read agent_0 agent_1 agent_2 agent_3);
+        return ('green',msg('No warning signs in the items we could check.',
+            'Aucun signal à vérifier dans les éléments accessibles.'));
+    }
+    return ('green',msg('No warning signs in the items checked. Other sources remain outside this assessment.',
+        'Aucun signal à vérifier dans les éléments examinés.'));
+}
+sub verdict_lines {
+    my ($r,$single)=@_;
+    my ($level,$reason)=verdict($r,$single);
+    my %titles=(green=>msg('🟢 ALL CLEAR','🟢 TOUT VA BIEN'),orange=>msg('🟠 REVIEW NEEDED','🟠 À VÉRIFIER'),
+        unknown=>msg('⚪ INCONCLUSIVE','⚪ NON CONCLUANT'),red=>msg('🔴 PROBLEM','🔴 PROBLÈME'));
+    $titles{green}=msg('🟢 NO ISSUES DETECTED','🟢 AUCUN PROBLÈME DÉTECTÉ') if !$single && coverage_limited($r);
+    my @lines=('', $titles{$level},$reason);
+    unless ($single) {
+        my $c=$r->{coverage}||{};
+        my $v4=total($r,'HOSTS_V4');
+        my $v6=total($r,'HOSTS_V6');
+        my $state=!$c->{hosts}?msg('Check unavailable','Lecture impossible'):
+            $c->{hosts_conflict_v4} || $c->{hosts_conflict_v6}?msg('Conflicting entries','Règles contradictoires'):
+            total($r,'HOSTS_OTHER')?msg('Other address listed','Autre adresse déclarée'):
+            $v4 && $v6?msg('Local IPv4 + IPv6 redirection','Redirection locale IPv4 + IPv6'):
+            $v4?msg('Local IPv4 redirection only','Redirection locale IPv4 seule'):
+            $v6?msg('Local IPv6 redirection only','Redirection locale IPv6 seule'):
+            msg('No entry in hosts','Aucune règle dans hosts');
+        push @lines,"$host  ·  $state";
+        push @lines,msg('Partial scan','Contrôle partiel') if coverage_limited($r);
+    }
+    return @lines;
 }
 
 sub priorities {
     my ($r)=@_;
     my @out;
     my @groups=(
-        [msg('Review first','À examiner en priorité'),qw(AG_FULL AG_BYPASS AG_WIDE SK_SECRET SK_PIPE SK_OVERRIDE HOSTS_OTHER)],
-        [msg('Check the context','À vérifier en contexte'),qw(AG_NETWORK AG_APPROVAL AG_CUSTOM AG_HOOK AG_EDIT SK_INVISIBLE SK_BIDI MCP_HTTP TITLE_2XX UF_WORKER UF_2 UF_3 LOG_PAIR)],
+        [msg('Review first','À examiner en priorité'),@priority_codes],
+        [msg('Check the context','À vérifier en contexte'),@context_codes],
     );
     for my $group (@groups) {
         my ($title,@codes)=@$group;
+        @codes=grep {!$confirmable{$_}} @codes if $confirmed_rights;
         my @hit=result_lines($r,@codes);
         next unless @hit;
         push @out,'',$title,@hit;
     }
     push @out,'',msg('Information','Informations');
-    push @out,msg('No priority indicator in the sources read.','Aucun indicateur prioritaire dans les sources lues.') if @out==2;
+    push @out,msg('No priority indicator in the sources read.','Aucun indicateur prioritaire dans les sources lues.') if @out==2 && !grep {total($r,$_)} @trace_codes;
     push @out,msg('Check that broad permissions are intentional.','Vérifiez que les autorisations étendues sont voulues.')
-        if grep {total($r,$_)} qw(AG_WIDE AG_BYPASS AG_FULL AG_APPROVAL AG_NETWORK);
+        if !$confirmed_rights && grep {total($r,$_)} qw(AG_WIDE AG_BYPASS AG_FULL AG_APPROVAL AG_NETWORK);
     push @out,msg('Review the original instructions before using a skill. Quoted examples can also match.',
         'Relisez les consignes avant d’utiliser une compétence. Un exemple cité peut aussi être signalé.')
         if grep {total($r,$_)} @skill_codes;
@@ -1264,6 +1410,8 @@ sub safety_lines {
     my $c=$r->{coverage};
     my @out=('',msg('10   AGENT PERMISSIONS','10   AUTORISATIONS DES AGENTS'));
     if ($c->{agents_requested}) {
+        push @out,msg('Permissions marked as intentional on this Mac. Access is unchanged.',
+                      'Droits confirmés comme volontaires sur ce Mac. Les accès restent inchangés.') if $confirmed_rights;
         for my $i (0..$#families) {
             my $family=$families[$i];
             my @lines;
@@ -1317,7 +1465,7 @@ sub snapshot {
             }
         } else { $counts{$k}=total($r,$k) }
     }
-    return {schema=>'jmc-1.7',day=>$r->{date}||strftime('%Y-%m-%d',localtime),partial=>0+$r->{partial},
+    return {schema=>'jmc-1.7',day=>$r->{date}||strftime('%Y-%m-%d',localtime),partial=>coverage_limited($r),
             scope=>join('',map {$c->{$_}?1:0} @flags),counts=>\%counts};
 }
 sub read_snapshot {
@@ -1396,7 +1544,7 @@ sub one_skill {
         local $lang=$l;
         $texts{$l}=join("\n",msg('One SKILL.md file read • No instructions executed','Un fichier SKILL.md lu • Aucune instruction exécutée'),
             msg('The rest of the Mac was not scanned.','Le reste du Mac n’a pas été analysé.'),
-            priorities($R),'',msg('Limits','Limites'),
+            verdict_lines($R,1),priorities($R),'',msg('Limits','Limites'),
             msg('Typography and quoted examples can match. A clean result cannot guarantee safety. Linked scripts were not read.',
                 'La typographie et les exemples cités peuvent correspondre. L’absence de signal ne garantit pas la sécurité. Les scripts liés restent hors périmètre.'))."\n";
     }
@@ -1433,7 +1581,7 @@ sub audit {
     codex();
     agent_files() if $agents;
     skill_folders() if $skills;
-    $R->{partial}=keys(%{$R->{warnings}})?1:0;
+    $R->{partial}=coverage_limited($R);
     return $R;
 }
 
@@ -1476,7 +1624,10 @@ sub interpretation {
             'Mention ou adresse enregistrée. Connexion non démontrée.') :
         msg('No domain traces found in the sources checked.',
             'Aucune trace du domaine dans les sources examinées.');
-    my $redir=$has->('HOSTS_OTHER') ?
+    my $redir=($r->{coverage}{hosts_conflict_v4} || $r->{coverage}{hosts_conflict_v6}) ?
+        msg('Local and other addresses are both listed for the same address family. Review the conflicting rules.',
+            'Une adresse locale et une autre adresse sont déclarées pour la même famille. Vérifiez les règles contradictoires.') :
+        $has->('HOSTS_OTHER') ?
         msg('Another address is listed for this domain in hosts.',
             'Une autre adresse figure dans hosts pour ce domaine.') :
         !$r->{coverage}{hosts} ?
@@ -1498,11 +1649,11 @@ sub report {
         "JMC Privacy Inspector    |    $date    |    v$r->{version}",
         msg('Current user • Read-only scan • No data sent by this script',
             'Session courante • Lecture seule • Aucune transmission par le script'),
-        $r->{partial} ?
+        coverage_limited($r) ?
             msg('Partial scan. See the limitations at the end of this report.',
                 'Contrôle partiel. Voir les limites en fin de rapport.') :
             msg('Scan complete within the stated scope.','Parcours terminé dans le périmètre prévu.'),
-        priorities($r),
+        verdict_lines($r,0),priorities($r),
         '', '1   UMBER FINCH', $uf,
         result_lines($r,qw(UF_BIN UF_INIT UF_2 UF_WORKER UF_3 UF_OTHER)),
     );
@@ -1537,6 +1688,8 @@ sub report {
     push @text,msg('Finding Claude Desktop does not establish when or whether it was used.',
                    'La présence de Claude Desktop ne suffit pas à établir son utilisation.') if total($r,'APP');
     push @text,'',msg('4   LOCAL CONFIGURATION','4   CONFIGURATION LOCALE'), $redir,
+        msg('The inspector reads hosts without changing it. It does not observe or count connection attempts.',
+            'L’outil lit le fichier hosts sans le modifier. Il ne surveille ni ne compte les tentatives de connexion.'),
         msg('No network connection was attempted.',
             'Aucune connexion réseau n’a été tentée.'),
         privacy_lines($r), new_checks($r), safety_lines($r),
@@ -1556,7 +1709,9 @@ sub report {
         msg('No supported browser folders found.','Aucun dossier de navigateur compatible repéré.');
     push @text,msg('A folder alone does not confirm that an app is installed.',
                    'Un dossier ne suffit pas à confirmer que l’application est installée.') if @seen;
-    push @text,msg('Limits encountered','Limites rencontrées') if keys %{$r->{warnings}};
+    my @missing=missing_sources($r);
+    push @text,msg('Limits encountered','Limites rencontrées') if @missing || keys %{$r->{warnings}};
+    push @text,map {"  • ".$_.msg(' — no usable data',' — aucune donnée exploitable')} @missing;
     for my $reason (sort keys %{$r->{warnings}}) {
         push @text,finding_line($reasons{$reason},$r->{warnings}{$reason});
     }
@@ -1775,11 +1930,23 @@ sub interactive_menu {
 sub app_output {
     my ($r)=@_;
     my %texts;
+    my @hits=grep {total($r,$_)} @confirmable;
+    if (@hits && $r->{coverage}{agents_requested} && $permission_inputs && keys %$permission_inputs
+        && eval {require Digest::SHA; 1}) {
+        my $payload=JSON::PP->new->canonical->utf8->encode(["rights-v1",$permission_inputs,
+            {map {$_=>$r->{findings}{$_}} @hits}]);
+        $texts{permissions}={id=>Digest::SHA::sha256_hex($payload)};
+    }
     for my $l (qw(en fr)) {
         local $lang=$l;
         $texts{$l}=report($r);
+        if (my $p=$texts{permissions}) {
+            local $confirmed_rights=1;
+            $p->{$l}=report($r);
+            $p->{"items_$l"}=join("\n",result_lines($r,@hits));
+        }
     }
-    return JSON::PP->new->canonical->encode({%texts,snapshot=>snapshot($r),partial=>0+$r->{partial},version=>VERSION_DIAG});
+    return JSON::PP->new->canonical->encode({%texts,snapshot=>snapshot($r),partial=>coverage_limited($r),version=>VERSION_DIAG});
 }
 sub usage {
     my $header='JMC-Privacy-Inspector.command   |   macOS   |   '.VERSION_DIAG."\n\n";
@@ -1885,11 +2052,13 @@ sub main {
         print STDERR msg("\nJMC Privacy Inspector\nRead-only scan. Nothing is sent. This may take a few minutes.\n\n",
                          "\nJMC Privacy Inspector\nLecture seule. Aucun envoi. Comptez quelques instants.\n\n");
     }
+    local $permission_inputs=($mode eq 'app' && $agents)?{}:undef;
     my $r=audit($dir,'',0);
     $r->{date}=strftime('%Y-%m-%d',localtime);
     if ($mode eq 'snapshot') { print JSON::PP->new->canonical->encode(snapshot($r)),"\n";return 0; }
     if ($mode eq 'app') { print app_output($r); return 0; }
     if ($mode eq 'json') {
+        ($r->{verdict})=verdict($r,0);
         print JSON::PP->new->canonical->pretty->encode($r);
         return 0;
     }
@@ -1900,6 +2069,625 @@ sub main {
     return 0;
 }
 sub fail {print STDERR "$_[0]\n";return 1;}
+# Offline Unicode Emoji 18.0 data, derived from the RGI_Emoji_ZWJ_Sequence
+# rows of https://www.unicode.org/Public/emoji/latest/emoji-zwj-sequences.txt
+# SHA-256 f61b5213bdf85a57741a9f903cb38d0f39a3d13be6ff4aca3b39857e859a9191
+# Each token lists the hexadecimal code points of one complete sequence.
+# UNICODE LICENSE V3
+#
+# COPYRIGHT AND PERMISSION NOTICE
+#
+# Copyright © 1991-2027 Unicode, Inc.
+#
+# NOTICE TO USER: Carefully read the following legal agreement. BY
+# DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+# SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+# TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+# DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+#
+# Permission is hereby granted, free of charge, to any person obtaining a
+# copy of data files and any associated documentation (the "Data Files") or
+# software and any associated documentation (the "Software") to deal in the
+# Data Files or Software without restriction, including without limitation
+# the rights to use, copy, modify, merge, publish, distribute, and/or sell
+# copies of the Data Files or Software, and to permit persons to whom the
+# Data Files or Software are furnished to do so, provided that either (a)
+# this copyright and permission notice appear with all copies of the Data
+# Files or Software, or (b) this copyright and permission notice appear in
+# associated Documentation.
+#
+# THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+# KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+# MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+# THIRD PARTY RIGHTS.
+#
+# IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+# BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+# OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+# WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+# ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+# FILES OR SOFTWARE.
+#
+# Except as contained in this notice, the name of a copyright holder shall
+# not be used in advertising or otherwise to promote the sale, use or other
+# dealings in these Data Files or Software without prior written
+# authorization of the copyright holder.
+sub emoji_zwj_table { return qw(
+    1F344-200D-1F7EB 1F34B-200D-1F7E9 1F3C3-1F3FB-200D-2640-FE0F 1F3C3-1F3FB-200D-2640-FE0F-200D-27A1-FE0F
+    1F3C3-1F3FB-200D-2642-FE0F 1F3C3-1F3FB-200D-2642-FE0F-200D-27A1-FE0F 1F3C3-1F3FB-200D-27A1-FE0F
+    1F3C3-1F3FC-200D-2640-FE0F 1F3C3-1F3FC-200D-2640-FE0F-200D-27A1-FE0F 1F3C3-1F3FC-200D-2642-FE0F
+    1F3C3-1F3FC-200D-2642-FE0F-200D-27A1-FE0F 1F3C3-1F3FC-200D-27A1-FE0F 1F3C3-1F3FD-200D-2640-FE0F
+    1F3C3-1F3FD-200D-2640-FE0F-200D-27A1-FE0F 1F3C3-1F3FD-200D-2642-FE0F
+    1F3C3-1F3FD-200D-2642-FE0F-200D-27A1-FE0F 1F3C3-1F3FD-200D-27A1-FE0F 1F3C3-1F3FE-200D-2640-FE0F
+    1F3C3-1F3FE-200D-2640-FE0F-200D-27A1-FE0F 1F3C3-1F3FE-200D-2642-FE0F
+    1F3C3-1F3FE-200D-2642-FE0F-200D-27A1-FE0F 1F3C3-1F3FE-200D-27A1-FE0F 1F3C3-1F3FF-200D-2640-FE0F
+    1F3C3-1F3FF-200D-2640-FE0F-200D-27A1-FE0F 1F3C3-1F3FF-200D-2642-FE0F
+    1F3C3-1F3FF-200D-2642-FE0F-200D-27A1-FE0F 1F3C3-1F3FF-200D-27A1-FE0F 1F3C3-200D-2640-FE0F
+    1F3C3-200D-2640-FE0F-200D-27A1-FE0F 1F3C3-200D-2642-FE0F 1F3C3-200D-2642-FE0F-200D-27A1-FE0F
+    1F3C3-200D-27A1-FE0F 1F3C4-1F3FB-200D-2640-FE0F 1F3C4-1F3FB-200D-2642-FE0F 1F3C4-1F3FC-200D-2640-FE0F
+    1F3C4-1F3FC-200D-2642-FE0F 1F3C4-1F3FD-200D-2640-FE0F 1F3C4-1F3FD-200D-2642-FE0F
+    1F3C4-1F3FE-200D-2640-FE0F 1F3C4-1F3FE-200D-2642-FE0F 1F3C4-1F3FF-200D-2640-FE0F
+    1F3C4-1F3FF-200D-2642-FE0F 1F3C4-200D-2640-FE0F 1F3C4-200D-2642-FE0F 1F3CA-1F3FB-200D-2640-FE0F
+    1F3CA-1F3FB-200D-2642-FE0F 1F3CA-1F3FC-200D-2640-FE0F 1F3CA-1F3FC-200D-2642-FE0F
+    1F3CA-1F3FD-200D-2640-FE0F 1F3CA-1F3FD-200D-2642-FE0F 1F3CA-1F3FE-200D-2640-FE0F
+    1F3CA-1F3FE-200D-2642-FE0F 1F3CA-1F3FF-200D-2640-FE0F 1F3CA-1F3FF-200D-2642-FE0F 1F3CA-200D-2640-FE0F
+    1F3CA-200D-2642-FE0F 1F3CB-1F3FB-200D-2640-FE0F 1F3CB-1F3FB-200D-2642-FE0F 1F3CB-1F3FC-200D-2640-FE0F
+    1F3CB-1F3FC-200D-2642-FE0F 1F3CB-1F3FD-200D-2640-FE0F 1F3CB-1F3FD-200D-2642-FE0F
+    1F3CB-1F3FE-200D-2640-FE0F 1F3CB-1F3FE-200D-2642-FE0F 1F3CB-1F3FF-200D-2640-FE0F
+    1F3CB-1F3FF-200D-2642-FE0F 1F3CB-FE0F-200D-2640-FE0F 1F3CB-FE0F-200D-2642-FE0F 1F3CC-1F3FB-200D-2640-FE0F
+    1F3CC-1F3FB-200D-2642-FE0F 1F3CC-1F3FC-200D-2640-FE0F 1F3CC-1F3FC-200D-2642-FE0F
+    1F3CC-1F3FD-200D-2640-FE0F 1F3CC-1F3FD-200D-2642-FE0F 1F3CC-1F3FE-200D-2640-FE0F
+    1F3CC-1F3FE-200D-2642-FE0F 1F3CC-1F3FF-200D-2640-FE0F 1F3CC-1F3FF-200D-2642-FE0F 1F3CC-FE0F-200D-2640-FE0F
+    1F3CC-FE0F-200D-2642-FE0F 1F3F3-FE0F-200D-1F308 1F3F3-FE0F-200D-26A7-FE0F 1F3F4-200D-2620-FE0F
+    1F408-200D-2B1B 1F415-200D-1F9BA 1F426-200D-1F525 1F426-200D-2B1B 1F43B-200D-2744-FE0F
+    1F441-FE0F-200D-1F5E8-FE0F 1F468-1F3FB-200D-1F33E 1F468-1F3FB-200D-1F373 1F468-1F3FB-200D-1F37C
+    1F468-1F3FB-200D-1F393 1F468-1F3FB-200D-1F3A4 1F468-1F3FB-200D-1F3A8 1F468-1F3FB-200D-1F3EB
+    1F468-1F3FB-200D-1F3ED 1F468-1F3FB-200D-1F430-200D-1F468-1F3FC 1F468-1F3FB-200D-1F430-200D-1F468-1F3FD
+    1F468-1F3FB-200D-1F430-200D-1F468-1F3FE 1F468-1F3FB-200D-1F430-200D-1F468-1F3FF 1F468-1F3FB-200D-1F4BB
+    1F468-1F3FB-200D-1F4BC 1F468-1F3FB-200D-1F527 1F468-1F3FB-200D-1F52C 1F468-1F3FB-200D-1F680
+    1F468-1F3FB-200D-1F692 1F468-1F3FB-200D-1F91D-200D-1F468-1F3FC 1F468-1F3FB-200D-1F91D-200D-1F468-1F3FD
+    1F468-1F3FB-200D-1F91D-200D-1F468-1F3FE 1F468-1F3FB-200D-1F91D-200D-1F468-1F3FF 1F468-1F3FB-200D-1F9AF
+    1F468-1F3FB-200D-1F9AF-200D-27A1-FE0F 1F468-1F3FB-200D-1F9B0 1F468-1F3FB-200D-1F9B1 1F468-1F3FB-200D-1F9B2
+    1F468-1F3FB-200D-1F9B3 1F468-1F3FB-200D-1F9BC 1F468-1F3FB-200D-1F9BC-200D-27A1-FE0F 1F468-1F3FB-200D-1F9BD
+    1F468-1F3FB-200D-1F9BD-200D-27A1-FE0F 1F468-1F3FB-200D-1FAEF-200D-1F468-1F3FC
+    1F468-1F3FB-200D-1FAEF-200D-1F468-1F3FD 1F468-1F3FB-200D-1FAEF-200D-1F468-1F3FE
+    1F468-1F3FB-200D-1FAEF-200D-1F468-1F3FF 1F468-1F3FB-200D-2695-FE0F 1F468-1F3FB-200D-2696-FE0F
+    1F468-1F3FB-200D-2708-FE0F 1F468-1F3FB-200D-2764-FE0F-200D-1F468-1F3FB
+    1F468-1F3FB-200D-2764-FE0F-200D-1F468-1F3FC 1F468-1F3FB-200D-2764-FE0F-200D-1F468-1F3FD
+    1F468-1F3FB-200D-2764-FE0F-200D-1F468-1F3FE 1F468-1F3FB-200D-2764-FE0F-200D-1F468-1F3FF
+    1F468-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FB
+    1F468-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FC
+    1F468-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FD
+    1F468-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FE
+    1F468-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FF 1F468-1F3FC-200D-1F33E 1F468-1F3FC-200D-1F373
+    1F468-1F3FC-200D-1F37C 1F468-1F3FC-200D-1F393 1F468-1F3FC-200D-1F3A4 1F468-1F3FC-200D-1F3A8
+    1F468-1F3FC-200D-1F3EB 1F468-1F3FC-200D-1F3ED 1F468-1F3FC-200D-1F430-200D-1F468-1F3FB
+    1F468-1F3FC-200D-1F430-200D-1F468-1F3FD 1F468-1F3FC-200D-1F430-200D-1F468-1F3FE
+    1F468-1F3FC-200D-1F430-200D-1F468-1F3FF 1F468-1F3FC-200D-1F4BB 1F468-1F3FC-200D-1F4BC
+    1F468-1F3FC-200D-1F527 1F468-1F3FC-200D-1F52C 1F468-1F3FC-200D-1F680 1F468-1F3FC-200D-1F692
+    1F468-1F3FC-200D-1F91D-200D-1F468-1F3FB 1F468-1F3FC-200D-1F91D-200D-1F468-1F3FD
+    1F468-1F3FC-200D-1F91D-200D-1F468-1F3FE 1F468-1F3FC-200D-1F91D-200D-1F468-1F3FF 1F468-1F3FC-200D-1F9AF
+    1F468-1F3FC-200D-1F9AF-200D-27A1-FE0F 1F468-1F3FC-200D-1F9B0 1F468-1F3FC-200D-1F9B1 1F468-1F3FC-200D-1F9B2
+    1F468-1F3FC-200D-1F9B3 1F468-1F3FC-200D-1F9BC 1F468-1F3FC-200D-1F9BC-200D-27A1-FE0F 1F468-1F3FC-200D-1F9BD
+    1F468-1F3FC-200D-1F9BD-200D-27A1-FE0F 1F468-1F3FC-200D-1FAEF-200D-1F468-1F3FB
+    1F468-1F3FC-200D-1FAEF-200D-1F468-1F3FD 1F468-1F3FC-200D-1FAEF-200D-1F468-1F3FE
+    1F468-1F3FC-200D-1FAEF-200D-1F468-1F3FF 1F468-1F3FC-200D-2695-FE0F 1F468-1F3FC-200D-2696-FE0F
+    1F468-1F3FC-200D-2708-FE0F 1F468-1F3FC-200D-2764-FE0F-200D-1F468-1F3FB
+    1F468-1F3FC-200D-2764-FE0F-200D-1F468-1F3FC 1F468-1F3FC-200D-2764-FE0F-200D-1F468-1F3FD
+    1F468-1F3FC-200D-2764-FE0F-200D-1F468-1F3FE 1F468-1F3FC-200D-2764-FE0F-200D-1F468-1F3FF
+    1F468-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FB
+    1F468-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FC
+    1F468-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FD
+    1F468-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FE
+    1F468-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FF 1F468-1F3FD-200D-1F33E 1F468-1F3FD-200D-1F373
+    1F468-1F3FD-200D-1F37C 1F468-1F3FD-200D-1F393 1F468-1F3FD-200D-1F3A4 1F468-1F3FD-200D-1F3A8
+    1F468-1F3FD-200D-1F3EB 1F468-1F3FD-200D-1F3ED 1F468-1F3FD-200D-1F430-200D-1F468-1F3FB
+    1F468-1F3FD-200D-1F430-200D-1F468-1F3FC 1F468-1F3FD-200D-1F430-200D-1F468-1F3FE
+    1F468-1F3FD-200D-1F430-200D-1F468-1F3FF 1F468-1F3FD-200D-1F4BB 1F468-1F3FD-200D-1F4BC
+    1F468-1F3FD-200D-1F527 1F468-1F3FD-200D-1F52C 1F468-1F3FD-200D-1F680 1F468-1F3FD-200D-1F692
+    1F468-1F3FD-200D-1F91D-200D-1F468-1F3FB 1F468-1F3FD-200D-1F91D-200D-1F468-1F3FC
+    1F468-1F3FD-200D-1F91D-200D-1F468-1F3FE 1F468-1F3FD-200D-1F91D-200D-1F468-1F3FF 1F468-1F3FD-200D-1F9AF
+    1F468-1F3FD-200D-1F9AF-200D-27A1-FE0F 1F468-1F3FD-200D-1F9B0 1F468-1F3FD-200D-1F9B1 1F468-1F3FD-200D-1F9B2
+    1F468-1F3FD-200D-1F9B3 1F468-1F3FD-200D-1F9BC 1F468-1F3FD-200D-1F9BC-200D-27A1-FE0F 1F468-1F3FD-200D-1F9BD
+    1F468-1F3FD-200D-1F9BD-200D-27A1-FE0F 1F468-1F3FD-200D-1FAEF-200D-1F468-1F3FB
+    1F468-1F3FD-200D-1FAEF-200D-1F468-1F3FC 1F468-1F3FD-200D-1FAEF-200D-1F468-1F3FE
+    1F468-1F3FD-200D-1FAEF-200D-1F468-1F3FF 1F468-1F3FD-200D-2695-FE0F 1F468-1F3FD-200D-2696-FE0F
+    1F468-1F3FD-200D-2708-FE0F 1F468-1F3FD-200D-2764-FE0F-200D-1F468-1F3FB
+    1F468-1F3FD-200D-2764-FE0F-200D-1F468-1F3FC 1F468-1F3FD-200D-2764-FE0F-200D-1F468-1F3FD
+    1F468-1F3FD-200D-2764-FE0F-200D-1F468-1F3FE 1F468-1F3FD-200D-2764-FE0F-200D-1F468-1F3FF
+    1F468-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FB
+    1F468-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FC
+    1F468-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FD
+    1F468-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FE
+    1F468-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FF 1F468-1F3FE-200D-1F33E 1F468-1F3FE-200D-1F373
+    1F468-1F3FE-200D-1F37C 1F468-1F3FE-200D-1F393 1F468-1F3FE-200D-1F3A4 1F468-1F3FE-200D-1F3A8
+    1F468-1F3FE-200D-1F3EB 1F468-1F3FE-200D-1F3ED 1F468-1F3FE-200D-1F430-200D-1F468-1F3FB
+    1F468-1F3FE-200D-1F430-200D-1F468-1F3FC 1F468-1F3FE-200D-1F430-200D-1F468-1F3FD
+    1F468-1F3FE-200D-1F430-200D-1F468-1F3FF 1F468-1F3FE-200D-1F4BB 1F468-1F3FE-200D-1F4BC
+    1F468-1F3FE-200D-1F527 1F468-1F3FE-200D-1F52C 1F468-1F3FE-200D-1F680 1F468-1F3FE-200D-1F692
+    1F468-1F3FE-200D-1F91D-200D-1F468-1F3FB 1F468-1F3FE-200D-1F91D-200D-1F468-1F3FC
+    1F468-1F3FE-200D-1F91D-200D-1F468-1F3FD 1F468-1F3FE-200D-1F91D-200D-1F468-1F3FF 1F468-1F3FE-200D-1F9AF
+    1F468-1F3FE-200D-1F9AF-200D-27A1-FE0F 1F468-1F3FE-200D-1F9B0 1F468-1F3FE-200D-1F9B1 1F468-1F3FE-200D-1F9B2
+    1F468-1F3FE-200D-1F9B3 1F468-1F3FE-200D-1F9BC 1F468-1F3FE-200D-1F9BC-200D-27A1-FE0F 1F468-1F3FE-200D-1F9BD
+    1F468-1F3FE-200D-1F9BD-200D-27A1-FE0F 1F468-1F3FE-200D-1FAEF-200D-1F468-1F3FB
+    1F468-1F3FE-200D-1FAEF-200D-1F468-1F3FC 1F468-1F3FE-200D-1FAEF-200D-1F468-1F3FD
+    1F468-1F3FE-200D-1FAEF-200D-1F468-1F3FF 1F468-1F3FE-200D-2695-FE0F 1F468-1F3FE-200D-2696-FE0F
+    1F468-1F3FE-200D-2708-FE0F 1F468-1F3FE-200D-2764-FE0F-200D-1F468-1F3FB
+    1F468-1F3FE-200D-2764-FE0F-200D-1F468-1F3FC 1F468-1F3FE-200D-2764-FE0F-200D-1F468-1F3FD
+    1F468-1F3FE-200D-2764-FE0F-200D-1F468-1F3FE 1F468-1F3FE-200D-2764-FE0F-200D-1F468-1F3FF
+    1F468-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FB
+    1F468-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FC
+    1F468-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FD
+    1F468-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FE
+    1F468-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FF 1F468-1F3FF-200D-1F33E 1F468-1F3FF-200D-1F373
+    1F468-1F3FF-200D-1F37C 1F468-1F3FF-200D-1F393 1F468-1F3FF-200D-1F3A4 1F468-1F3FF-200D-1F3A8
+    1F468-1F3FF-200D-1F3EB 1F468-1F3FF-200D-1F3ED 1F468-1F3FF-200D-1F430-200D-1F468-1F3FB
+    1F468-1F3FF-200D-1F430-200D-1F468-1F3FC 1F468-1F3FF-200D-1F430-200D-1F468-1F3FD
+    1F468-1F3FF-200D-1F430-200D-1F468-1F3FE 1F468-1F3FF-200D-1F4BB 1F468-1F3FF-200D-1F4BC
+    1F468-1F3FF-200D-1F527 1F468-1F3FF-200D-1F52C 1F468-1F3FF-200D-1F680 1F468-1F3FF-200D-1F692
+    1F468-1F3FF-200D-1F91D-200D-1F468-1F3FB 1F468-1F3FF-200D-1F91D-200D-1F468-1F3FC
+    1F468-1F3FF-200D-1F91D-200D-1F468-1F3FD 1F468-1F3FF-200D-1F91D-200D-1F468-1F3FE 1F468-1F3FF-200D-1F9AF
+    1F468-1F3FF-200D-1F9AF-200D-27A1-FE0F 1F468-1F3FF-200D-1F9B0 1F468-1F3FF-200D-1F9B1 1F468-1F3FF-200D-1F9B2
+    1F468-1F3FF-200D-1F9B3 1F468-1F3FF-200D-1F9BC 1F468-1F3FF-200D-1F9BC-200D-27A1-FE0F 1F468-1F3FF-200D-1F9BD
+    1F468-1F3FF-200D-1F9BD-200D-27A1-FE0F 1F468-1F3FF-200D-1FAEF-200D-1F468-1F3FB
+    1F468-1F3FF-200D-1FAEF-200D-1F468-1F3FC 1F468-1F3FF-200D-1FAEF-200D-1F468-1F3FD
+    1F468-1F3FF-200D-1FAEF-200D-1F468-1F3FE 1F468-1F3FF-200D-2695-FE0F 1F468-1F3FF-200D-2696-FE0F
+    1F468-1F3FF-200D-2708-FE0F 1F468-1F3FF-200D-2764-FE0F-200D-1F468-1F3FB
+    1F468-1F3FF-200D-2764-FE0F-200D-1F468-1F3FC 1F468-1F3FF-200D-2764-FE0F-200D-1F468-1F3FD
+    1F468-1F3FF-200D-2764-FE0F-200D-1F468-1F3FE 1F468-1F3FF-200D-2764-FE0F-200D-1F468-1F3FF
+    1F468-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FB
+    1F468-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FC
+    1F468-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FD
+    1F468-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FE
+    1F468-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FF 1F468-200D-1F33E 1F468-200D-1F373 1F468-200D-1F37C
+    1F468-200D-1F393 1F468-200D-1F3A4 1F468-200D-1F3A8 1F468-200D-1F3EB 1F468-200D-1F3ED 1F468-200D-1F466
+    1F468-200D-1F466-200D-1F466 1F468-200D-1F467 1F468-200D-1F467-200D-1F466 1F468-200D-1F467-200D-1F467
+    1F468-200D-1F468-200D-1F466 1F468-200D-1F468-200D-1F466-200D-1F466 1F468-200D-1F468-200D-1F467
+    1F468-200D-1F468-200D-1F467-200D-1F466 1F468-200D-1F468-200D-1F467-200D-1F467 1F468-200D-1F469-200D-1F466
+    1F468-200D-1F469-200D-1F466-200D-1F466 1F468-200D-1F469-200D-1F467 1F468-200D-1F469-200D-1F467-200D-1F466
+    1F468-200D-1F469-200D-1F467-200D-1F467 1F468-200D-1F4BB 1F468-200D-1F4BC 1F468-200D-1F527 1F468-200D-1F52C
+    1F468-200D-1F680 1F468-200D-1F692 1F468-200D-1F9AF 1F468-200D-1F9AF-200D-27A1-FE0F 1F468-200D-1F9B0
+    1F468-200D-1F9B1 1F468-200D-1F9B2 1F468-200D-1F9B3 1F468-200D-1F9BC 1F468-200D-1F9BC-200D-27A1-FE0F
+    1F468-200D-1F9BD 1F468-200D-1F9BD-200D-27A1-FE0F 1F468-200D-2695-FE0F 1F468-200D-2696-FE0F
+    1F468-200D-2708-FE0F 1F468-200D-2764-FE0F-200D-1F468 1F468-200D-2764-FE0F-200D-1F48B-200D-1F468
+    1F469-1F3FB-200D-1F33E 1F469-1F3FB-200D-1F373 1F469-1F3FB-200D-1F37C 1F469-1F3FB-200D-1F393
+    1F469-1F3FB-200D-1F3A4 1F469-1F3FB-200D-1F3A8 1F469-1F3FB-200D-1F3EB 1F469-1F3FB-200D-1F3ED
+    1F469-1F3FB-200D-1F430-200D-1F469-1F3FC 1F469-1F3FB-200D-1F430-200D-1F469-1F3FD
+    1F469-1F3FB-200D-1F430-200D-1F469-1F3FE 1F469-1F3FB-200D-1F430-200D-1F469-1F3FF 1F469-1F3FB-200D-1F4BB
+    1F469-1F3FB-200D-1F4BC 1F469-1F3FB-200D-1F527 1F469-1F3FB-200D-1F52C 1F469-1F3FB-200D-1F680
+    1F469-1F3FB-200D-1F692 1F469-1F3FB-200D-1F91D-200D-1F468-1F3FC 1F469-1F3FB-200D-1F91D-200D-1F468-1F3FD
+    1F469-1F3FB-200D-1F91D-200D-1F468-1F3FE 1F469-1F3FB-200D-1F91D-200D-1F468-1F3FF
+    1F469-1F3FB-200D-1F91D-200D-1F469-1F3FC 1F469-1F3FB-200D-1F91D-200D-1F469-1F3FD
+    1F469-1F3FB-200D-1F91D-200D-1F469-1F3FE 1F469-1F3FB-200D-1F91D-200D-1F469-1F3FF 1F469-1F3FB-200D-1F9AF
+    1F469-1F3FB-200D-1F9AF-200D-27A1-FE0F 1F469-1F3FB-200D-1F9B0 1F469-1F3FB-200D-1F9B1 1F469-1F3FB-200D-1F9B2
+    1F469-1F3FB-200D-1F9B3 1F469-1F3FB-200D-1F9BC 1F469-1F3FB-200D-1F9BC-200D-27A1-FE0F 1F469-1F3FB-200D-1F9BD
+    1F469-1F3FB-200D-1F9BD-200D-27A1-FE0F 1F469-1F3FB-200D-1FAEF-200D-1F469-1F3FC
+    1F469-1F3FB-200D-1FAEF-200D-1F469-1F3FD 1F469-1F3FB-200D-1FAEF-200D-1F469-1F3FE
+    1F469-1F3FB-200D-1FAEF-200D-1F469-1F3FF 1F469-1F3FB-200D-2695-FE0F 1F469-1F3FB-200D-2696-FE0F
+    1F469-1F3FB-200D-2708-FE0F 1F469-1F3FB-200D-2764-FE0F-200D-1F468-1F3FB
+    1F469-1F3FB-200D-2764-FE0F-200D-1F468-1F3FC 1F469-1F3FB-200D-2764-FE0F-200D-1F468-1F3FD
+    1F469-1F3FB-200D-2764-FE0F-200D-1F468-1F3FE 1F469-1F3FB-200D-2764-FE0F-200D-1F468-1F3FF
+    1F469-1F3FB-200D-2764-FE0F-200D-1F469-1F3FB 1F469-1F3FB-200D-2764-FE0F-200D-1F469-1F3FC
+    1F469-1F3FB-200D-2764-FE0F-200D-1F469-1F3FD 1F469-1F3FB-200D-2764-FE0F-200D-1F469-1F3FE
+    1F469-1F3FB-200D-2764-FE0F-200D-1F469-1F3FF 1F469-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FB
+    1F469-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FC
+    1F469-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FD
+    1F469-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FE
+    1F469-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FF
+    1F469-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FB
+    1F469-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FC
+    1F469-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FD
+    1F469-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FE
+    1F469-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FF 1F469-1F3FC-200D-1F33E 1F469-1F3FC-200D-1F373
+    1F469-1F3FC-200D-1F37C 1F469-1F3FC-200D-1F393 1F469-1F3FC-200D-1F3A4 1F469-1F3FC-200D-1F3A8
+    1F469-1F3FC-200D-1F3EB 1F469-1F3FC-200D-1F3ED 1F469-1F3FC-200D-1F430-200D-1F469-1F3FB
+    1F469-1F3FC-200D-1F430-200D-1F469-1F3FD 1F469-1F3FC-200D-1F430-200D-1F469-1F3FE
+    1F469-1F3FC-200D-1F430-200D-1F469-1F3FF 1F469-1F3FC-200D-1F4BB 1F469-1F3FC-200D-1F4BC
+    1F469-1F3FC-200D-1F527 1F469-1F3FC-200D-1F52C 1F469-1F3FC-200D-1F680 1F469-1F3FC-200D-1F692
+    1F469-1F3FC-200D-1F91D-200D-1F468-1F3FB 1F469-1F3FC-200D-1F91D-200D-1F468-1F3FD
+    1F469-1F3FC-200D-1F91D-200D-1F468-1F3FE 1F469-1F3FC-200D-1F91D-200D-1F468-1F3FF
+    1F469-1F3FC-200D-1F91D-200D-1F469-1F3FB 1F469-1F3FC-200D-1F91D-200D-1F469-1F3FD
+    1F469-1F3FC-200D-1F91D-200D-1F469-1F3FE 1F469-1F3FC-200D-1F91D-200D-1F469-1F3FF 1F469-1F3FC-200D-1F9AF
+    1F469-1F3FC-200D-1F9AF-200D-27A1-FE0F 1F469-1F3FC-200D-1F9B0 1F469-1F3FC-200D-1F9B1 1F469-1F3FC-200D-1F9B2
+    1F469-1F3FC-200D-1F9B3 1F469-1F3FC-200D-1F9BC 1F469-1F3FC-200D-1F9BC-200D-27A1-FE0F 1F469-1F3FC-200D-1F9BD
+    1F469-1F3FC-200D-1F9BD-200D-27A1-FE0F 1F469-1F3FC-200D-1FAEF-200D-1F469-1F3FB
+    1F469-1F3FC-200D-1FAEF-200D-1F469-1F3FD 1F469-1F3FC-200D-1FAEF-200D-1F469-1F3FE
+    1F469-1F3FC-200D-1FAEF-200D-1F469-1F3FF 1F469-1F3FC-200D-2695-FE0F 1F469-1F3FC-200D-2696-FE0F
+    1F469-1F3FC-200D-2708-FE0F 1F469-1F3FC-200D-2764-FE0F-200D-1F468-1F3FB
+    1F469-1F3FC-200D-2764-FE0F-200D-1F468-1F3FC 1F469-1F3FC-200D-2764-FE0F-200D-1F468-1F3FD
+    1F469-1F3FC-200D-2764-FE0F-200D-1F468-1F3FE 1F469-1F3FC-200D-2764-FE0F-200D-1F468-1F3FF
+    1F469-1F3FC-200D-2764-FE0F-200D-1F469-1F3FB 1F469-1F3FC-200D-2764-FE0F-200D-1F469-1F3FC
+    1F469-1F3FC-200D-2764-FE0F-200D-1F469-1F3FD 1F469-1F3FC-200D-2764-FE0F-200D-1F469-1F3FE
+    1F469-1F3FC-200D-2764-FE0F-200D-1F469-1F3FF 1F469-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FB
+    1F469-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FC
+    1F469-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FD
+    1F469-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FE
+    1F469-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FF
+    1F469-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FB
+    1F469-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FC
+    1F469-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FD
+    1F469-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FE
+    1F469-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FF 1F469-1F3FD-200D-1F33E 1F469-1F3FD-200D-1F373
+    1F469-1F3FD-200D-1F37C 1F469-1F3FD-200D-1F393 1F469-1F3FD-200D-1F3A4 1F469-1F3FD-200D-1F3A8
+    1F469-1F3FD-200D-1F3EB 1F469-1F3FD-200D-1F3ED 1F469-1F3FD-200D-1F430-200D-1F469-1F3FB
+    1F469-1F3FD-200D-1F430-200D-1F469-1F3FC 1F469-1F3FD-200D-1F430-200D-1F469-1F3FE
+    1F469-1F3FD-200D-1F430-200D-1F469-1F3FF 1F469-1F3FD-200D-1F4BB 1F469-1F3FD-200D-1F4BC
+    1F469-1F3FD-200D-1F527 1F469-1F3FD-200D-1F52C 1F469-1F3FD-200D-1F680 1F469-1F3FD-200D-1F692
+    1F469-1F3FD-200D-1F91D-200D-1F468-1F3FB 1F469-1F3FD-200D-1F91D-200D-1F468-1F3FC
+    1F469-1F3FD-200D-1F91D-200D-1F468-1F3FE 1F469-1F3FD-200D-1F91D-200D-1F468-1F3FF
+    1F469-1F3FD-200D-1F91D-200D-1F469-1F3FB 1F469-1F3FD-200D-1F91D-200D-1F469-1F3FC
+    1F469-1F3FD-200D-1F91D-200D-1F469-1F3FE 1F469-1F3FD-200D-1F91D-200D-1F469-1F3FF 1F469-1F3FD-200D-1F9AF
+    1F469-1F3FD-200D-1F9AF-200D-27A1-FE0F 1F469-1F3FD-200D-1F9B0 1F469-1F3FD-200D-1F9B1 1F469-1F3FD-200D-1F9B2
+    1F469-1F3FD-200D-1F9B3 1F469-1F3FD-200D-1F9BC 1F469-1F3FD-200D-1F9BC-200D-27A1-FE0F 1F469-1F3FD-200D-1F9BD
+    1F469-1F3FD-200D-1F9BD-200D-27A1-FE0F 1F469-1F3FD-200D-1FAEF-200D-1F469-1F3FB
+    1F469-1F3FD-200D-1FAEF-200D-1F469-1F3FC 1F469-1F3FD-200D-1FAEF-200D-1F469-1F3FE
+    1F469-1F3FD-200D-1FAEF-200D-1F469-1F3FF 1F469-1F3FD-200D-2695-FE0F 1F469-1F3FD-200D-2696-FE0F
+    1F469-1F3FD-200D-2708-FE0F 1F469-1F3FD-200D-2764-FE0F-200D-1F468-1F3FB
+    1F469-1F3FD-200D-2764-FE0F-200D-1F468-1F3FC 1F469-1F3FD-200D-2764-FE0F-200D-1F468-1F3FD
+    1F469-1F3FD-200D-2764-FE0F-200D-1F468-1F3FE 1F469-1F3FD-200D-2764-FE0F-200D-1F468-1F3FF
+    1F469-1F3FD-200D-2764-FE0F-200D-1F469-1F3FB 1F469-1F3FD-200D-2764-FE0F-200D-1F469-1F3FC
+    1F469-1F3FD-200D-2764-FE0F-200D-1F469-1F3FD 1F469-1F3FD-200D-2764-FE0F-200D-1F469-1F3FE
+    1F469-1F3FD-200D-2764-FE0F-200D-1F469-1F3FF 1F469-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FB
+    1F469-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FC
+    1F469-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FD
+    1F469-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FE
+    1F469-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FF
+    1F469-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FB
+    1F469-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FC
+    1F469-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FD
+    1F469-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FE
+    1F469-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FF 1F469-1F3FE-200D-1F33E 1F469-1F3FE-200D-1F373
+    1F469-1F3FE-200D-1F37C 1F469-1F3FE-200D-1F393 1F469-1F3FE-200D-1F3A4 1F469-1F3FE-200D-1F3A8
+    1F469-1F3FE-200D-1F3EB 1F469-1F3FE-200D-1F3ED 1F469-1F3FE-200D-1F430-200D-1F469-1F3FB
+    1F469-1F3FE-200D-1F430-200D-1F469-1F3FC 1F469-1F3FE-200D-1F430-200D-1F469-1F3FD
+    1F469-1F3FE-200D-1F430-200D-1F469-1F3FF 1F469-1F3FE-200D-1F4BB 1F469-1F3FE-200D-1F4BC
+    1F469-1F3FE-200D-1F527 1F469-1F3FE-200D-1F52C 1F469-1F3FE-200D-1F680 1F469-1F3FE-200D-1F692
+    1F469-1F3FE-200D-1F91D-200D-1F468-1F3FB 1F469-1F3FE-200D-1F91D-200D-1F468-1F3FC
+    1F469-1F3FE-200D-1F91D-200D-1F468-1F3FD 1F469-1F3FE-200D-1F91D-200D-1F468-1F3FF
+    1F469-1F3FE-200D-1F91D-200D-1F469-1F3FB 1F469-1F3FE-200D-1F91D-200D-1F469-1F3FC
+    1F469-1F3FE-200D-1F91D-200D-1F469-1F3FD 1F469-1F3FE-200D-1F91D-200D-1F469-1F3FF 1F469-1F3FE-200D-1F9AF
+    1F469-1F3FE-200D-1F9AF-200D-27A1-FE0F 1F469-1F3FE-200D-1F9B0 1F469-1F3FE-200D-1F9B1 1F469-1F3FE-200D-1F9B2
+    1F469-1F3FE-200D-1F9B3 1F469-1F3FE-200D-1F9BC 1F469-1F3FE-200D-1F9BC-200D-27A1-FE0F 1F469-1F3FE-200D-1F9BD
+    1F469-1F3FE-200D-1F9BD-200D-27A1-FE0F 1F469-1F3FE-200D-1FAEF-200D-1F469-1F3FB
+    1F469-1F3FE-200D-1FAEF-200D-1F469-1F3FC 1F469-1F3FE-200D-1FAEF-200D-1F469-1F3FD
+    1F469-1F3FE-200D-1FAEF-200D-1F469-1F3FF 1F469-1F3FE-200D-2695-FE0F 1F469-1F3FE-200D-2696-FE0F
+    1F469-1F3FE-200D-2708-FE0F 1F469-1F3FE-200D-2764-FE0F-200D-1F468-1F3FB
+    1F469-1F3FE-200D-2764-FE0F-200D-1F468-1F3FC 1F469-1F3FE-200D-2764-FE0F-200D-1F468-1F3FD
+    1F469-1F3FE-200D-2764-FE0F-200D-1F468-1F3FE 1F469-1F3FE-200D-2764-FE0F-200D-1F468-1F3FF
+    1F469-1F3FE-200D-2764-FE0F-200D-1F469-1F3FB 1F469-1F3FE-200D-2764-FE0F-200D-1F469-1F3FC
+    1F469-1F3FE-200D-2764-FE0F-200D-1F469-1F3FD 1F469-1F3FE-200D-2764-FE0F-200D-1F469-1F3FE
+    1F469-1F3FE-200D-2764-FE0F-200D-1F469-1F3FF 1F469-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FB
+    1F469-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FC
+    1F469-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FD
+    1F469-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FE
+    1F469-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FF
+    1F469-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FB
+    1F469-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FC
+    1F469-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FD
+    1F469-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FE
+    1F469-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FF 1F469-1F3FF-200D-1F33E 1F469-1F3FF-200D-1F373
+    1F469-1F3FF-200D-1F37C 1F469-1F3FF-200D-1F393 1F469-1F3FF-200D-1F3A4 1F469-1F3FF-200D-1F3A8
+    1F469-1F3FF-200D-1F3EB 1F469-1F3FF-200D-1F3ED 1F469-1F3FF-200D-1F430-200D-1F469-1F3FB
+    1F469-1F3FF-200D-1F430-200D-1F469-1F3FC 1F469-1F3FF-200D-1F430-200D-1F469-1F3FD
+    1F469-1F3FF-200D-1F430-200D-1F469-1F3FE 1F469-1F3FF-200D-1F4BB 1F469-1F3FF-200D-1F4BC
+    1F469-1F3FF-200D-1F527 1F469-1F3FF-200D-1F52C 1F469-1F3FF-200D-1F680 1F469-1F3FF-200D-1F692
+    1F469-1F3FF-200D-1F91D-200D-1F468-1F3FB 1F469-1F3FF-200D-1F91D-200D-1F468-1F3FC
+    1F469-1F3FF-200D-1F91D-200D-1F468-1F3FD 1F469-1F3FF-200D-1F91D-200D-1F468-1F3FE
+    1F469-1F3FF-200D-1F91D-200D-1F469-1F3FB 1F469-1F3FF-200D-1F91D-200D-1F469-1F3FC
+    1F469-1F3FF-200D-1F91D-200D-1F469-1F3FD 1F469-1F3FF-200D-1F91D-200D-1F469-1F3FE 1F469-1F3FF-200D-1F9AF
+    1F469-1F3FF-200D-1F9AF-200D-27A1-FE0F 1F469-1F3FF-200D-1F9B0 1F469-1F3FF-200D-1F9B1 1F469-1F3FF-200D-1F9B2
+    1F469-1F3FF-200D-1F9B3 1F469-1F3FF-200D-1F9BC 1F469-1F3FF-200D-1F9BC-200D-27A1-FE0F 1F469-1F3FF-200D-1F9BD
+    1F469-1F3FF-200D-1F9BD-200D-27A1-FE0F 1F469-1F3FF-200D-1FAEF-200D-1F469-1F3FB
+    1F469-1F3FF-200D-1FAEF-200D-1F469-1F3FC 1F469-1F3FF-200D-1FAEF-200D-1F469-1F3FD
+    1F469-1F3FF-200D-1FAEF-200D-1F469-1F3FE 1F469-1F3FF-200D-2695-FE0F 1F469-1F3FF-200D-2696-FE0F
+    1F469-1F3FF-200D-2708-FE0F 1F469-1F3FF-200D-2764-FE0F-200D-1F468-1F3FB
+    1F469-1F3FF-200D-2764-FE0F-200D-1F468-1F3FC 1F469-1F3FF-200D-2764-FE0F-200D-1F468-1F3FD
+    1F469-1F3FF-200D-2764-FE0F-200D-1F468-1F3FE 1F469-1F3FF-200D-2764-FE0F-200D-1F468-1F3FF
+    1F469-1F3FF-200D-2764-FE0F-200D-1F469-1F3FB 1F469-1F3FF-200D-2764-FE0F-200D-1F469-1F3FC
+    1F469-1F3FF-200D-2764-FE0F-200D-1F469-1F3FD 1F469-1F3FF-200D-2764-FE0F-200D-1F469-1F3FE
+    1F469-1F3FF-200D-2764-FE0F-200D-1F469-1F3FF 1F469-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FB
+    1F469-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FC
+    1F469-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FD
+    1F469-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FE
+    1F469-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F468-1F3FF
+    1F469-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FB
+    1F469-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FC
+    1F469-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FD
+    1F469-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FE
+    1F469-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F469-1F3FF 1F469-200D-1F33E 1F469-200D-1F373 1F469-200D-1F37C
+    1F469-200D-1F393 1F469-200D-1F3A4 1F469-200D-1F3A8 1F469-200D-1F3EB 1F469-200D-1F3ED 1F469-200D-1F466
+    1F469-200D-1F466-200D-1F466 1F469-200D-1F467 1F469-200D-1F467-200D-1F466 1F469-200D-1F467-200D-1F467
+    1F469-200D-1F469-200D-1F466 1F469-200D-1F469-200D-1F466-200D-1F466 1F469-200D-1F469-200D-1F467
+    1F469-200D-1F469-200D-1F467-200D-1F466 1F469-200D-1F469-200D-1F467-200D-1F467 1F469-200D-1F4BB
+    1F469-200D-1F4BC 1F469-200D-1F527 1F469-200D-1F52C 1F469-200D-1F680 1F469-200D-1F692 1F469-200D-1F9AF
+    1F469-200D-1F9AF-200D-27A1-FE0F 1F469-200D-1F9B0 1F469-200D-1F9B1 1F469-200D-1F9B2 1F469-200D-1F9B3
+    1F469-200D-1F9BC 1F469-200D-1F9BC-200D-27A1-FE0F 1F469-200D-1F9BD 1F469-200D-1F9BD-200D-27A1-FE0F
+    1F469-200D-2695-FE0F 1F469-200D-2696-FE0F 1F469-200D-2708-FE0F 1F469-200D-2764-FE0F-200D-1F468
+    1F469-200D-2764-FE0F-200D-1F469 1F469-200D-2764-FE0F-200D-1F48B-200D-1F468
+    1F469-200D-2764-FE0F-200D-1F48B-200D-1F469 1F46E-1F3FB-200D-2640-FE0F 1F46E-1F3FB-200D-2642-FE0F
+    1F46E-1F3FC-200D-2640-FE0F 1F46E-1F3FC-200D-2642-FE0F 1F46E-1F3FD-200D-2640-FE0F
+    1F46E-1F3FD-200D-2642-FE0F 1F46E-1F3FE-200D-2640-FE0F 1F46E-1F3FE-200D-2642-FE0F
+    1F46E-1F3FF-200D-2640-FE0F 1F46E-1F3FF-200D-2642-FE0F 1F46E-200D-2640-FE0F 1F46E-200D-2642-FE0F
+    1F46F-1F3FB-200D-2640-FE0F 1F46F-1F3FB-200D-2642-FE0F 1F46F-1F3FC-200D-2640-FE0F
+    1F46F-1F3FC-200D-2642-FE0F 1F46F-1F3FD-200D-2640-FE0F 1F46F-1F3FD-200D-2642-FE0F
+    1F46F-1F3FE-200D-2640-FE0F 1F46F-1F3FE-200D-2642-FE0F 1F46F-1F3FF-200D-2640-FE0F
+    1F46F-1F3FF-200D-2642-FE0F 1F46F-200D-2640-FE0F 1F46F-200D-2642-FE0F 1F470-1F3FB-200D-2640-FE0F
+    1F470-1F3FB-200D-2642-FE0F 1F470-1F3FC-200D-2640-FE0F 1F470-1F3FC-200D-2642-FE0F
+    1F470-1F3FD-200D-2640-FE0F 1F470-1F3FD-200D-2642-FE0F 1F470-1F3FE-200D-2640-FE0F
+    1F470-1F3FE-200D-2642-FE0F 1F470-1F3FF-200D-2640-FE0F 1F470-1F3FF-200D-2642-FE0F 1F470-200D-2640-FE0F
+    1F470-200D-2642-FE0F 1F471-1F3FB-200D-2640-FE0F 1F471-1F3FB-200D-2642-FE0F 1F471-1F3FC-200D-2640-FE0F
+    1F471-1F3FC-200D-2642-FE0F 1F471-1F3FD-200D-2640-FE0F 1F471-1F3FD-200D-2642-FE0F
+    1F471-1F3FE-200D-2640-FE0F 1F471-1F3FE-200D-2642-FE0F 1F471-1F3FF-200D-2640-FE0F
+    1F471-1F3FF-200D-2642-FE0F 1F471-200D-2640-FE0F 1F471-200D-2642-FE0F 1F473-1F3FB-200D-2640-FE0F
+    1F473-1F3FB-200D-2642-FE0F 1F473-1F3FC-200D-2640-FE0F 1F473-1F3FC-200D-2642-FE0F
+    1F473-1F3FD-200D-2640-FE0F 1F473-1F3FD-200D-2642-FE0F 1F473-1F3FE-200D-2640-FE0F
+    1F473-1F3FE-200D-2642-FE0F 1F473-1F3FF-200D-2640-FE0F 1F473-1F3FF-200D-2642-FE0F 1F473-200D-2640-FE0F
+    1F473-200D-2642-FE0F 1F477-1F3FB-200D-2640-FE0F 1F477-1F3FB-200D-2642-FE0F 1F477-1F3FC-200D-2640-FE0F
+    1F477-1F3FC-200D-2642-FE0F 1F477-1F3FD-200D-2640-FE0F 1F477-1F3FD-200D-2642-FE0F
+    1F477-1F3FE-200D-2640-FE0F 1F477-1F3FE-200D-2642-FE0F 1F477-1F3FF-200D-2640-FE0F
+    1F477-1F3FF-200D-2642-FE0F 1F477-200D-2640-FE0F 1F477-200D-2642-FE0F 1F481-1F3FB-200D-2640-FE0F
+    1F481-1F3FB-200D-2642-FE0F 1F481-1F3FC-200D-2640-FE0F 1F481-1F3FC-200D-2642-FE0F
+    1F481-1F3FD-200D-2640-FE0F 1F481-1F3FD-200D-2642-FE0F 1F481-1F3FE-200D-2640-FE0F
+    1F481-1F3FE-200D-2642-FE0F 1F481-1F3FF-200D-2640-FE0F 1F481-1F3FF-200D-2642-FE0F 1F481-200D-2640-FE0F
+    1F481-200D-2642-FE0F 1F482-1F3FB-200D-2640-FE0F 1F482-1F3FB-200D-2642-FE0F 1F482-1F3FC-200D-2640-FE0F
+    1F482-1F3FC-200D-2642-FE0F 1F482-1F3FD-200D-2640-FE0F 1F482-1F3FD-200D-2642-FE0F
+    1F482-1F3FE-200D-2640-FE0F 1F482-1F3FE-200D-2642-FE0F 1F482-1F3FF-200D-2640-FE0F
+    1F482-1F3FF-200D-2642-FE0F 1F482-200D-2640-FE0F 1F482-200D-2642-FE0F 1F486-1F3FB-200D-2640-FE0F
+    1F486-1F3FB-200D-2642-FE0F 1F486-1F3FC-200D-2640-FE0F 1F486-1F3FC-200D-2642-FE0F
+    1F486-1F3FD-200D-2640-FE0F 1F486-1F3FD-200D-2642-FE0F 1F486-1F3FE-200D-2640-FE0F
+    1F486-1F3FE-200D-2642-FE0F 1F486-1F3FF-200D-2640-FE0F 1F486-1F3FF-200D-2642-FE0F 1F486-200D-2640-FE0F
+    1F486-200D-2642-FE0F 1F487-1F3FB-200D-2640-FE0F 1F487-1F3FB-200D-2642-FE0F 1F487-1F3FC-200D-2640-FE0F
+    1F487-1F3FC-200D-2642-FE0F 1F487-1F3FD-200D-2640-FE0F 1F487-1F3FD-200D-2642-FE0F
+    1F487-1F3FE-200D-2640-FE0F 1F487-1F3FE-200D-2642-FE0F 1F487-1F3FF-200D-2640-FE0F
+    1F487-1F3FF-200D-2642-FE0F 1F487-200D-2640-FE0F 1F487-200D-2642-FE0F 1F575-1F3FB-200D-2640-FE0F
+    1F575-1F3FB-200D-2642-FE0F 1F575-1F3FC-200D-2640-FE0F 1F575-1F3FC-200D-2642-FE0F
+    1F575-1F3FD-200D-2640-FE0F 1F575-1F3FD-200D-2642-FE0F 1F575-1F3FE-200D-2640-FE0F
+    1F575-1F3FE-200D-2642-FE0F 1F575-1F3FF-200D-2640-FE0F 1F575-1F3FF-200D-2642-FE0F 1F575-FE0F-200D-2640-FE0F
+    1F575-FE0F-200D-2642-FE0F 1F62E-200D-1F4A8 1F635-200D-1F4AB 1F636-200D-1F32B-FE0F 1F642-200D-2194-FE0F
+    1F642-200D-2195-FE0F 1F645-1F3FB-200D-2640-FE0F 1F645-1F3FB-200D-2642-FE0F 1F645-1F3FC-200D-2640-FE0F
+    1F645-1F3FC-200D-2642-FE0F 1F645-1F3FD-200D-2640-FE0F 1F645-1F3FD-200D-2642-FE0F
+    1F645-1F3FE-200D-2640-FE0F 1F645-1F3FE-200D-2642-FE0F 1F645-1F3FF-200D-2640-FE0F
+    1F645-1F3FF-200D-2642-FE0F 1F645-200D-2640-FE0F 1F645-200D-2642-FE0F 1F646-1F3FB-200D-2640-FE0F
+    1F646-1F3FB-200D-2642-FE0F 1F646-1F3FC-200D-2640-FE0F 1F646-1F3FC-200D-2642-FE0F
+    1F646-1F3FD-200D-2640-FE0F 1F646-1F3FD-200D-2642-FE0F 1F646-1F3FE-200D-2640-FE0F
+    1F646-1F3FE-200D-2642-FE0F 1F646-1F3FF-200D-2640-FE0F 1F646-1F3FF-200D-2642-FE0F 1F646-200D-2640-FE0F
+    1F646-200D-2642-FE0F 1F647-1F3FB-200D-2640-FE0F 1F647-1F3FB-200D-2642-FE0F 1F647-1F3FC-200D-2640-FE0F
+    1F647-1F3FC-200D-2642-FE0F 1F647-1F3FD-200D-2640-FE0F 1F647-1F3FD-200D-2642-FE0F
+    1F647-1F3FE-200D-2640-FE0F 1F647-1F3FE-200D-2642-FE0F 1F647-1F3FF-200D-2640-FE0F
+    1F647-1F3FF-200D-2642-FE0F 1F647-200D-2640-FE0F 1F647-200D-2642-FE0F 1F64B-1F3FB-200D-2640-FE0F
+    1F64B-1F3FB-200D-2642-FE0F 1F64B-1F3FC-200D-2640-FE0F 1F64B-1F3FC-200D-2642-FE0F
+    1F64B-1F3FD-200D-2640-FE0F 1F64B-1F3FD-200D-2642-FE0F 1F64B-1F3FE-200D-2640-FE0F
+    1F64B-1F3FE-200D-2642-FE0F 1F64B-1F3FF-200D-2640-FE0F 1F64B-1F3FF-200D-2642-FE0F 1F64B-200D-2640-FE0F
+    1F64B-200D-2642-FE0F 1F64D-1F3FB-200D-2640-FE0F 1F64D-1F3FB-200D-2642-FE0F 1F64D-1F3FC-200D-2640-FE0F
+    1F64D-1F3FC-200D-2642-FE0F 1F64D-1F3FD-200D-2640-FE0F 1F64D-1F3FD-200D-2642-FE0F
+    1F64D-1F3FE-200D-2640-FE0F 1F64D-1F3FE-200D-2642-FE0F 1F64D-1F3FF-200D-2640-FE0F
+    1F64D-1F3FF-200D-2642-FE0F 1F64D-200D-2640-FE0F 1F64D-200D-2642-FE0F 1F64E-1F3FB-200D-2640-FE0F
+    1F64E-1F3FB-200D-2642-FE0F 1F64E-1F3FC-200D-2640-FE0F 1F64E-1F3FC-200D-2642-FE0F
+    1F64E-1F3FD-200D-2640-FE0F 1F64E-1F3FD-200D-2642-FE0F 1F64E-1F3FE-200D-2640-FE0F
+    1F64E-1F3FE-200D-2642-FE0F 1F64E-1F3FF-200D-2640-FE0F 1F64E-1F3FF-200D-2642-FE0F 1F64E-200D-2640-FE0F
+    1F64E-200D-2642-FE0F 1F6A3-1F3FB-200D-2640-FE0F 1F6A3-1F3FB-200D-2642-FE0F 1F6A3-1F3FC-200D-2640-FE0F
+    1F6A3-1F3FC-200D-2642-FE0F 1F6A3-1F3FD-200D-2640-FE0F 1F6A3-1F3FD-200D-2642-FE0F
+    1F6A3-1F3FE-200D-2640-FE0F 1F6A3-1F3FE-200D-2642-FE0F 1F6A3-1F3FF-200D-2640-FE0F
+    1F6A3-1F3FF-200D-2642-FE0F 1F6A3-200D-2640-FE0F 1F6A3-200D-2642-FE0F 1F6B4-1F3FB-200D-2640-FE0F
+    1F6B4-1F3FB-200D-2642-FE0F 1F6B4-1F3FC-200D-2640-FE0F 1F6B4-1F3FC-200D-2642-FE0F
+    1F6B4-1F3FD-200D-2640-FE0F 1F6B4-1F3FD-200D-2642-FE0F 1F6B4-1F3FE-200D-2640-FE0F
+    1F6B4-1F3FE-200D-2642-FE0F 1F6B4-1F3FF-200D-2640-FE0F 1F6B4-1F3FF-200D-2642-FE0F 1F6B4-200D-2640-FE0F
+    1F6B4-200D-2642-FE0F 1F6B5-1F3FB-200D-2640-FE0F 1F6B5-1F3FB-200D-2642-FE0F 1F6B5-1F3FC-200D-2640-FE0F
+    1F6B5-1F3FC-200D-2642-FE0F 1F6B5-1F3FD-200D-2640-FE0F 1F6B5-1F3FD-200D-2642-FE0F
+    1F6B5-1F3FE-200D-2640-FE0F 1F6B5-1F3FE-200D-2642-FE0F 1F6B5-1F3FF-200D-2640-FE0F
+    1F6B5-1F3FF-200D-2642-FE0F 1F6B5-200D-2640-FE0F 1F6B5-200D-2642-FE0F 1F6B6-1F3FB-200D-2640-FE0F
+    1F6B6-1F3FB-200D-2640-FE0F-200D-27A1-FE0F 1F6B6-1F3FB-200D-2642-FE0F
+    1F6B6-1F3FB-200D-2642-FE0F-200D-27A1-FE0F 1F6B6-1F3FB-200D-27A1-FE0F 1F6B6-1F3FC-200D-2640-FE0F
+    1F6B6-1F3FC-200D-2640-FE0F-200D-27A1-FE0F 1F6B6-1F3FC-200D-2642-FE0F
+    1F6B6-1F3FC-200D-2642-FE0F-200D-27A1-FE0F 1F6B6-1F3FC-200D-27A1-FE0F 1F6B6-1F3FD-200D-2640-FE0F
+    1F6B6-1F3FD-200D-2640-FE0F-200D-27A1-FE0F 1F6B6-1F3FD-200D-2642-FE0F
+    1F6B6-1F3FD-200D-2642-FE0F-200D-27A1-FE0F 1F6B6-1F3FD-200D-27A1-FE0F 1F6B6-1F3FE-200D-2640-FE0F
+    1F6B6-1F3FE-200D-2640-FE0F-200D-27A1-FE0F 1F6B6-1F3FE-200D-2642-FE0F
+    1F6B6-1F3FE-200D-2642-FE0F-200D-27A1-FE0F 1F6B6-1F3FE-200D-27A1-FE0F 1F6B6-1F3FF-200D-2640-FE0F
+    1F6B6-1F3FF-200D-2640-FE0F-200D-27A1-FE0F 1F6B6-1F3FF-200D-2642-FE0F
+    1F6B6-1F3FF-200D-2642-FE0F-200D-27A1-FE0F 1F6B6-1F3FF-200D-27A1-FE0F 1F6B6-200D-2640-FE0F
+    1F6B6-200D-2640-FE0F-200D-27A1-FE0F 1F6B6-200D-2642-FE0F 1F6B6-200D-2642-FE0F-200D-27A1-FE0F
+    1F6B6-200D-27A1-FE0F 1F926-1F3FB-200D-2640-FE0F 1F926-1F3FB-200D-2642-FE0F 1F926-1F3FC-200D-2640-FE0F
+    1F926-1F3FC-200D-2642-FE0F 1F926-1F3FD-200D-2640-FE0F 1F926-1F3FD-200D-2642-FE0F
+    1F926-1F3FE-200D-2640-FE0F 1F926-1F3FE-200D-2642-FE0F 1F926-1F3FF-200D-2640-FE0F
+    1F926-1F3FF-200D-2642-FE0F 1F926-200D-2640-FE0F 1F926-200D-2642-FE0F 1F935-1F3FB-200D-2640-FE0F
+    1F935-1F3FB-200D-2642-FE0F 1F935-1F3FC-200D-2640-FE0F 1F935-1F3FC-200D-2642-FE0F
+    1F935-1F3FD-200D-2640-FE0F 1F935-1F3FD-200D-2642-FE0F 1F935-1F3FE-200D-2640-FE0F
+    1F935-1F3FE-200D-2642-FE0F 1F935-1F3FF-200D-2640-FE0F 1F935-1F3FF-200D-2642-FE0F 1F935-200D-2640-FE0F
+    1F935-200D-2642-FE0F 1F937-1F3FB-200D-2640-FE0F 1F937-1F3FB-200D-2642-FE0F 1F937-1F3FC-200D-2640-FE0F
+    1F937-1F3FC-200D-2642-FE0F 1F937-1F3FD-200D-2640-FE0F 1F937-1F3FD-200D-2642-FE0F
+    1F937-1F3FE-200D-2640-FE0F 1F937-1F3FE-200D-2642-FE0F 1F937-1F3FF-200D-2640-FE0F
+    1F937-1F3FF-200D-2642-FE0F 1F937-200D-2640-FE0F 1F937-200D-2642-FE0F 1F938-1F3FB-200D-2640-FE0F
+    1F938-1F3FB-200D-2642-FE0F 1F938-1F3FC-200D-2640-FE0F 1F938-1F3FC-200D-2642-FE0F
+    1F938-1F3FD-200D-2640-FE0F 1F938-1F3FD-200D-2642-FE0F 1F938-1F3FE-200D-2640-FE0F
+    1F938-1F3FE-200D-2642-FE0F 1F938-1F3FF-200D-2640-FE0F 1F938-1F3FF-200D-2642-FE0F 1F938-200D-2640-FE0F
+    1F938-200D-2642-FE0F 1F939-1F3FB-200D-2640-FE0F 1F939-1F3FB-200D-2642-FE0F 1F939-1F3FC-200D-2640-FE0F
+    1F939-1F3FC-200D-2642-FE0F 1F939-1F3FD-200D-2640-FE0F 1F939-1F3FD-200D-2642-FE0F
+    1F939-1F3FE-200D-2640-FE0F 1F939-1F3FE-200D-2642-FE0F 1F939-1F3FF-200D-2640-FE0F
+    1F939-1F3FF-200D-2642-FE0F 1F939-200D-2640-FE0F 1F939-200D-2642-FE0F 1F93C-1F3FB-200D-2640-FE0F
+    1F93C-1F3FB-200D-2642-FE0F 1F93C-1F3FC-200D-2640-FE0F 1F93C-1F3FC-200D-2642-FE0F
+    1F93C-1F3FD-200D-2640-FE0F 1F93C-1F3FD-200D-2642-FE0F 1F93C-1F3FE-200D-2640-FE0F
+    1F93C-1F3FE-200D-2642-FE0F 1F93C-1F3FF-200D-2640-FE0F 1F93C-1F3FF-200D-2642-FE0F 1F93C-200D-2640-FE0F
+    1F93C-200D-2642-FE0F 1F93D-1F3FB-200D-2640-FE0F 1F93D-1F3FB-200D-2642-FE0F 1F93D-1F3FC-200D-2640-FE0F
+    1F93D-1F3FC-200D-2642-FE0F 1F93D-1F3FD-200D-2640-FE0F 1F93D-1F3FD-200D-2642-FE0F
+    1F93D-1F3FE-200D-2640-FE0F 1F93D-1F3FE-200D-2642-FE0F 1F93D-1F3FF-200D-2640-FE0F
+    1F93D-1F3FF-200D-2642-FE0F 1F93D-200D-2640-FE0F 1F93D-200D-2642-FE0F 1F93E-1F3FB-200D-2640-FE0F
+    1F93E-1F3FB-200D-2642-FE0F 1F93E-1F3FC-200D-2640-FE0F 1F93E-1F3FC-200D-2642-FE0F
+    1F93E-1F3FD-200D-2640-FE0F 1F93E-1F3FD-200D-2642-FE0F 1F93E-1F3FE-200D-2640-FE0F
+    1F93E-1F3FE-200D-2642-FE0F 1F93E-1F3FF-200D-2640-FE0F 1F93E-1F3FF-200D-2642-FE0F 1F93E-200D-2640-FE0F
+    1F93E-200D-2642-FE0F 1F9B8-1F3FB-200D-2640-FE0F 1F9B8-1F3FB-200D-2642-FE0F 1F9B8-1F3FC-200D-2640-FE0F
+    1F9B8-1F3FC-200D-2642-FE0F 1F9B8-1F3FD-200D-2640-FE0F 1F9B8-1F3FD-200D-2642-FE0F
+    1F9B8-1F3FE-200D-2640-FE0F 1F9B8-1F3FE-200D-2642-FE0F 1F9B8-1F3FF-200D-2640-FE0F
+    1F9B8-1F3FF-200D-2642-FE0F 1F9B8-200D-2640-FE0F 1F9B8-200D-2642-FE0F 1F9B9-1F3FB-200D-2640-FE0F
+    1F9B9-1F3FB-200D-2642-FE0F 1F9B9-1F3FC-200D-2640-FE0F 1F9B9-1F3FC-200D-2642-FE0F
+    1F9B9-1F3FD-200D-2640-FE0F 1F9B9-1F3FD-200D-2642-FE0F 1F9B9-1F3FE-200D-2640-FE0F
+    1F9B9-1F3FE-200D-2642-FE0F 1F9B9-1F3FF-200D-2640-FE0F 1F9B9-1F3FF-200D-2642-FE0F 1F9B9-200D-2640-FE0F
+    1F9B9-200D-2642-FE0F 1F9CD-1F3FB-200D-2640-FE0F 1F9CD-1F3FB-200D-2642-FE0F 1F9CD-1F3FC-200D-2640-FE0F
+    1F9CD-1F3FC-200D-2642-FE0F 1F9CD-1F3FD-200D-2640-FE0F 1F9CD-1F3FD-200D-2642-FE0F
+    1F9CD-1F3FE-200D-2640-FE0F 1F9CD-1F3FE-200D-2642-FE0F 1F9CD-1F3FF-200D-2640-FE0F
+    1F9CD-1F3FF-200D-2642-FE0F 1F9CD-200D-2640-FE0F 1F9CD-200D-2642-FE0F 1F9CE-1F3FB-200D-2640-FE0F
+    1F9CE-1F3FB-200D-2640-FE0F-200D-27A1-FE0F 1F9CE-1F3FB-200D-2642-FE0F
+    1F9CE-1F3FB-200D-2642-FE0F-200D-27A1-FE0F 1F9CE-1F3FB-200D-27A1-FE0F 1F9CE-1F3FC-200D-2640-FE0F
+    1F9CE-1F3FC-200D-2640-FE0F-200D-27A1-FE0F 1F9CE-1F3FC-200D-2642-FE0F
+    1F9CE-1F3FC-200D-2642-FE0F-200D-27A1-FE0F 1F9CE-1F3FC-200D-27A1-FE0F 1F9CE-1F3FD-200D-2640-FE0F
+    1F9CE-1F3FD-200D-2640-FE0F-200D-27A1-FE0F 1F9CE-1F3FD-200D-2642-FE0F
+    1F9CE-1F3FD-200D-2642-FE0F-200D-27A1-FE0F 1F9CE-1F3FD-200D-27A1-FE0F 1F9CE-1F3FE-200D-2640-FE0F
+    1F9CE-1F3FE-200D-2640-FE0F-200D-27A1-FE0F 1F9CE-1F3FE-200D-2642-FE0F
+    1F9CE-1F3FE-200D-2642-FE0F-200D-27A1-FE0F 1F9CE-1F3FE-200D-27A1-FE0F 1F9CE-1F3FF-200D-2640-FE0F
+    1F9CE-1F3FF-200D-2640-FE0F-200D-27A1-FE0F 1F9CE-1F3FF-200D-2642-FE0F
+    1F9CE-1F3FF-200D-2642-FE0F-200D-27A1-FE0F 1F9CE-1F3FF-200D-27A1-FE0F 1F9CE-200D-2640-FE0F
+    1F9CE-200D-2640-FE0F-200D-27A1-FE0F 1F9CE-200D-2642-FE0F 1F9CE-200D-2642-FE0F-200D-27A1-FE0F
+    1F9CE-200D-27A1-FE0F 1F9CF-1F3FB-200D-2640-FE0F 1F9CF-1F3FB-200D-2642-FE0F 1F9CF-1F3FC-200D-2640-FE0F
+    1F9CF-1F3FC-200D-2642-FE0F 1F9CF-1F3FD-200D-2640-FE0F 1F9CF-1F3FD-200D-2642-FE0F
+    1F9CF-1F3FE-200D-2640-FE0F 1F9CF-1F3FE-200D-2642-FE0F 1F9CF-1F3FF-200D-2640-FE0F
+    1F9CF-1F3FF-200D-2642-FE0F 1F9CF-200D-2640-FE0F 1F9CF-200D-2642-FE0F 1F9D1-1F3FB-200D-1F33E
+    1F9D1-1F3FB-200D-1F373 1F9D1-1F3FB-200D-1F37C 1F9D1-1F3FB-200D-1F384 1F9D1-1F3FB-200D-1F393
+    1F9D1-1F3FB-200D-1F3A4 1F9D1-1F3FB-200D-1F3A8 1F9D1-1F3FB-200D-1F3EB 1F9D1-1F3FB-200D-1F3ED
+    1F9D1-1F3FB-200D-1F430-200D-1F9D1-1F3FC 1F9D1-1F3FB-200D-1F430-200D-1F9D1-1F3FD
+    1F9D1-1F3FB-200D-1F430-200D-1F9D1-1F3FE 1F9D1-1F3FB-200D-1F430-200D-1F9D1-1F3FF 1F9D1-1F3FB-200D-1F4BB
+    1F9D1-1F3FB-200D-1F4BC 1F9D1-1F3FB-200D-1F527 1F9D1-1F3FB-200D-1F52C 1F9D1-1F3FB-200D-1F680
+    1F9D1-1F3FB-200D-1F692 1F9D1-1F3FB-200D-1F91D-200D-1F9D1-1F3FB 1F9D1-1F3FB-200D-1F91D-200D-1F9D1-1F3FC
+    1F9D1-1F3FB-200D-1F91D-200D-1F9D1-1F3FD 1F9D1-1F3FB-200D-1F91D-200D-1F9D1-1F3FE
+    1F9D1-1F3FB-200D-1F91D-200D-1F9D1-1F3FF 1F9D1-1F3FB-200D-1F9AF 1F9D1-1F3FB-200D-1F9AF-200D-27A1-FE0F
+    1F9D1-1F3FB-200D-1F9B0 1F9D1-1F3FB-200D-1F9B1 1F9D1-1F3FB-200D-1F9B2 1F9D1-1F3FB-200D-1F9B3
+    1F9D1-1F3FB-200D-1F9BC 1F9D1-1F3FB-200D-1F9BC-200D-27A1-FE0F 1F9D1-1F3FB-200D-1F9BD
+    1F9D1-1F3FB-200D-1F9BD-200D-27A1-FE0F 1F9D1-1F3FB-200D-1FA70 1F9D1-1F3FB-200D-1FAEF-200D-1F9D1-1F3FC
+    1F9D1-1F3FB-200D-1FAEF-200D-1F9D1-1F3FD 1F9D1-1F3FB-200D-1FAEF-200D-1F9D1-1F3FE
+    1F9D1-1F3FB-200D-1FAEF-200D-1F9D1-1F3FF 1F9D1-1F3FB-200D-2695-FE0F 1F9D1-1F3FB-200D-2696-FE0F
+    1F9D1-1F3FB-200D-2708-FE0F 1F9D1-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FC
+    1F9D1-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FD
+    1F9D1-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FE
+    1F9D1-1F3FB-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FF 1F9D1-1F3FB-200D-2764-FE0F-200D-1F9D1-1F3FC
+    1F9D1-1F3FB-200D-2764-FE0F-200D-1F9D1-1F3FD 1F9D1-1F3FB-200D-2764-FE0F-200D-1F9D1-1F3FE
+    1F9D1-1F3FB-200D-2764-FE0F-200D-1F9D1-1F3FF 1F9D1-1F3FC-200D-1F33E 1F9D1-1F3FC-200D-1F373
+    1F9D1-1F3FC-200D-1F37C 1F9D1-1F3FC-200D-1F384 1F9D1-1F3FC-200D-1F393 1F9D1-1F3FC-200D-1F3A4
+    1F9D1-1F3FC-200D-1F3A8 1F9D1-1F3FC-200D-1F3EB 1F9D1-1F3FC-200D-1F3ED
+    1F9D1-1F3FC-200D-1F430-200D-1F9D1-1F3FB 1F9D1-1F3FC-200D-1F430-200D-1F9D1-1F3FD
+    1F9D1-1F3FC-200D-1F430-200D-1F9D1-1F3FE 1F9D1-1F3FC-200D-1F430-200D-1F9D1-1F3FF 1F9D1-1F3FC-200D-1F4BB
+    1F9D1-1F3FC-200D-1F4BC 1F9D1-1F3FC-200D-1F527 1F9D1-1F3FC-200D-1F52C 1F9D1-1F3FC-200D-1F680
+    1F9D1-1F3FC-200D-1F692 1F9D1-1F3FC-200D-1F91D-200D-1F9D1-1F3FB 1F9D1-1F3FC-200D-1F91D-200D-1F9D1-1F3FC
+    1F9D1-1F3FC-200D-1F91D-200D-1F9D1-1F3FD 1F9D1-1F3FC-200D-1F91D-200D-1F9D1-1F3FE
+    1F9D1-1F3FC-200D-1F91D-200D-1F9D1-1F3FF 1F9D1-1F3FC-200D-1F9AF 1F9D1-1F3FC-200D-1F9AF-200D-27A1-FE0F
+    1F9D1-1F3FC-200D-1F9B0 1F9D1-1F3FC-200D-1F9B1 1F9D1-1F3FC-200D-1F9B2 1F9D1-1F3FC-200D-1F9B3
+    1F9D1-1F3FC-200D-1F9BC 1F9D1-1F3FC-200D-1F9BC-200D-27A1-FE0F 1F9D1-1F3FC-200D-1F9BD
+    1F9D1-1F3FC-200D-1F9BD-200D-27A1-FE0F 1F9D1-1F3FC-200D-1FA70 1F9D1-1F3FC-200D-1FAEF-200D-1F9D1-1F3FB
+    1F9D1-1F3FC-200D-1FAEF-200D-1F9D1-1F3FD 1F9D1-1F3FC-200D-1FAEF-200D-1F9D1-1F3FE
+    1F9D1-1F3FC-200D-1FAEF-200D-1F9D1-1F3FF 1F9D1-1F3FC-200D-2695-FE0F 1F9D1-1F3FC-200D-2696-FE0F
+    1F9D1-1F3FC-200D-2708-FE0F 1F9D1-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FB
+    1F9D1-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FD
+    1F9D1-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FE
+    1F9D1-1F3FC-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FF 1F9D1-1F3FC-200D-2764-FE0F-200D-1F9D1-1F3FB
+    1F9D1-1F3FC-200D-2764-FE0F-200D-1F9D1-1F3FD 1F9D1-1F3FC-200D-2764-FE0F-200D-1F9D1-1F3FE
+    1F9D1-1F3FC-200D-2764-FE0F-200D-1F9D1-1F3FF 1F9D1-1F3FD-200D-1F33E 1F9D1-1F3FD-200D-1F373
+    1F9D1-1F3FD-200D-1F37C 1F9D1-1F3FD-200D-1F384 1F9D1-1F3FD-200D-1F393 1F9D1-1F3FD-200D-1F3A4
+    1F9D1-1F3FD-200D-1F3A8 1F9D1-1F3FD-200D-1F3EB 1F9D1-1F3FD-200D-1F3ED
+    1F9D1-1F3FD-200D-1F430-200D-1F9D1-1F3FB 1F9D1-1F3FD-200D-1F430-200D-1F9D1-1F3FC
+    1F9D1-1F3FD-200D-1F430-200D-1F9D1-1F3FE 1F9D1-1F3FD-200D-1F430-200D-1F9D1-1F3FF 1F9D1-1F3FD-200D-1F4BB
+    1F9D1-1F3FD-200D-1F4BC 1F9D1-1F3FD-200D-1F527 1F9D1-1F3FD-200D-1F52C 1F9D1-1F3FD-200D-1F680
+    1F9D1-1F3FD-200D-1F692 1F9D1-1F3FD-200D-1F91D-200D-1F9D1-1F3FB 1F9D1-1F3FD-200D-1F91D-200D-1F9D1-1F3FC
+    1F9D1-1F3FD-200D-1F91D-200D-1F9D1-1F3FD 1F9D1-1F3FD-200D-1F91D-200D-1F9D1-1F3FE
+    1F9D1-1F3FD-200D-1F91D-200D-1F9D1-1F3FF 1F9D1-1F3FD-200D-1F9AF 1F9D1-1F3FD-200D-1F9AF-200D-27A1-FE0F
+    1F9D1-1F3FD-200D-1F9B0 1F9D1-1F3FD-200D-1F9B1 1F9D1-1F3FD-200D-1F9B2 1F9D1-1F3FD-200D-1F9B3
+    1F9D1-1F3FD-200D-1F9BC 1F9D1-1F3FD-200D-1F9BC-200D-27A1-FE0F 1F9D1-1F3FD-200D-1F9BD
+    1F9D1-1F3FD-200D-1F9BD-200D-27A1-FE0F 1F9D1-1F3FD-200D-1FA70 1F9D1-1F3FD-200D-1FAEF-200D-1F9D1-1F3FB
+    1F9D1-1F3FD-200D-1FAEF-200D-1F9D1-1F3FC 1F9D1-1F3FD-200D-1FAEF-200D-1F9D1-1F3FE
+    1F9D1-1F3FD-200D-1FAEF-200D-1F9D1-1F3FF 1F9D1-1F3FD-200D-2695-FE0F 1F9D1-1F3FD-200D-2696-FE0F
+    1F9D1-1F3FD-200D-2708-FE0F 1F9D1-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FB
+    1F9D1-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FC
+    1F9D1-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FE
+    1F9D1-1F3FD-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FF 1F9D1-1F3FD-200D-2764-FE0F-200D-1F9D1-1F3FB
+    1F9D1-1F3FD-200D-2764-FE0F-200D-1F9D1-1F3FC 1F9D1-1F3FD-200D-2764-FE0F-200D-1F9D1-1F3FE
+    1F9D1-1F3FD-200D-2764-FE0F-200D-1F9D1-1F3FF 1F9D1-1F3FE-200D-1F33E 1F9D1-1F3FE-200D-1F373
+    1F9D1-1F3FE-200D-1F37C 1F9D1-1F3FE-200D-1F384 1F9D1-1F3FE-200D-1F393 1F9D1-1F3FE-200D-1F3A4
+    1F9D1-1F3FE-200D-1F3A8 1F9D1-1F3FE-200D-1F3EB 1F9D1-1F3FE-200D-1F3ED
+    1F9D1-1F3FE-200D-1F430-200D-1F9D1-1F3FB 1F9D1-1F3FE-200D-1F430-200D-1F9D1-1F3FC
+    1F9D1-1F3FE-200D-1F430-200D-1F9D1-1F3FD 1F9D1-1F3FE-200D-1F430-200D-1F9D1-1F3FF 1F9D1-1F3FE-200D-1F4BB
+    1F9D1-1F3FE-200D-1F4BC 1F9D1-1F3FE-200D-1F527 1F9D1-1F3FE-200D-1F52C 1F9D1-1F3FE-200D-1F680
+    1F9D1-1F3FE-200D-1F692 1F9D1-1F3FE-200D-1F91D-200D-1F9D1-1F3FB 1F9D1-1F3FE-200D-1F91D-200D-1F9D1-1F3FC
+    1F9D1-1F3FE-200D-1F91D-200D-1F9D1-1F3FD 1F9D1-1F3FE-200D-1F91D-200D-1F9D1-1F3FE
+    1F9D1-1F3FE-200D-1F91D-200D-1F9D1-1F3FF 1F9D1-1F3FE-200D-1F9AF 1F9D1-1F3FE-200D-1F9AF-200D-27A1-FE0F
+    1F9D1-1F3FE-200D-1F9B0 1F9D1-1F3FE-200D-1F9B1 1F9D1-1F3FE-200D-1F9B2 1F9D1-1F3FE-200D-1F9B3
+    1F9D1-1F3FE-200D-1F9BC 1F9D1-1F3FE-200D-1F9BC-200D-27A1-FE0F 1F9D1-1F3FE-200D-1F9BD
+    1F9D1-1F3FE-200D-1F9BD-200D-27A1-FE0F 1F9D1-1F3FE-200D-1FA70 1F9D1-1F3FE-200D-1FAEF-200D-1F9D1-1F3FB
+    1F9D1-1F3FE-200D-1FAEF-200D-1F9D1-1F3FC 1F9D1-1F3FE-200D-1FAEF-200D-1F9D1-1F3FD
+    1F9D1-1F3FE-200D-1FAEF-200D-1F9D1-1F3FF 1F9D1-1F3FE-200D-2695-FE0F 1F9D1-1F3FE-200D-2696-FE0F
+    1F9D1-1F3FE-200D-2708-FE0F 1F9D1-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FB
+    1F9D1-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FC
+    1F9D1-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FD
+    1F9D1-1F3FE-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FF 1F9D1-1F3FE-200D-2764-FE0F-200D-1F9D1-1F3FB
+    1F9D1-1F3FE-200D-2764-FE0F-200D-1F9D1-1F3FC 1F9D1-1F3FE-200D-2764-FE0F-200D-1F9D1-1F3FD
+    1F9D1-1F3FE-200D-2764-FE0F-200D-1F9D1-1F3FF 1F9D1-1F3FF-200D-1F33E 1F9D1-1F3FF-200D-1F373
+    1F9D1-1F3FF-200D-1F37C 1F9D1-1F3FF-200D-1F384 1F9D1-1F3FF-200D-1F393 1F9D1-1F3FF-200D-1F3A4
+    1F9D1-1F3FF-200D-1F3A8 1F9D1-1F3FF-200D-1F3EB 1F9D1-1F3FF-200D-1F3ED
+    1F9D1-1F3FF-200D-1F430-200D-1F9D1-1F3FB 1F9D1-1F3FF-200D-1F430-200D-1F9D1-1F3FC
+    1F9D1-1F3FF-200D-1F430-200D-1F9D1-1F3FD 1F9D1-1F3FF-200D-1F430-200D-1F9D1-1F3FE 1F9D1-1F3FF-200D-1F4BB
+    1F9D1-1F3FF-200D-1F4BC 1F9D1-1F3FF-200D-1F527 1F9D1-1F3FF-200D-1F52C 1F9D1-1F3FF-200D-1F680
+    1F9D1-1F3FF-200D-1F692 1F9D1-1F3FF-200D-1F91D-200D-1F9D1-1F3FB 1F9D1-1F3FF-200D-1F91D-200D-1F9D1-1F3FC
+    1F9D1-1F3FF-200D-1F91D-200D-1F9D1-1F3FD 1F9D1-1F3FF-200D-1F91D-200D-1F9D1-1F3FE
+    1F9D1-1F3FF-200D-1F91D-200D-1F9D1-1F3FF 1F9D1-1F3FF-200D-1F9AF 1F9D1-1F3FF-200D-1F9AF-200D-27A1-FE0F
+    1F9D1-1F3FF-200D-1F9B0 1F9D1-1F3FF-200D-1F9B1 1F9D1-1F3FF-200D-1F9B2 1F9D1-1F3FF-200D-1F9B3
+    1F9D1-1F3FF-200D-1F9BC 1F9D1-1F3FF-200D-1F9BC-200D-27A1-FE0F 1F9D1-1F3FF-200D-1F9BD
+    1F9D1-1F3FF-200D-1F9BD-200D-27A1-FE0F 1F9D1-1F3FF-200D-1FA70 1F9D1-1F3FF-200D-1FAEF-200D-1F9D1-1F3FB
+    1F9D1-1F3FF-200D-1FAEF-200D-1F9D1-1F3FC 1F9D1-1F3FF-200D-1FAEF-200D-1F9D1-1F3FD
+    1F9D1-1F3FF-200D-1FAEF-200D-1F9D1-1F3FE 1F9D1-1F3FF-200D-2695-FE0F 1F9D1-1F3FF-200D-2696-FE0F
+    1F9D1-1F3FF-200D-2708-FE0F 1F9D1-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FB
+    1F9D1-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FC
+    1F9D1-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FD
+    1F9D1-1F3FF-200D-2764-FE0F-200D-1F48B-200D-1F9D1-1F3FE 1F9D1-1F3FF-200D-2764-FE0F-200D-1F9D1-1F3FB
+    1F9D1-1F3FF-200D-2764-FE0F-200D-1F9D1-1F3FC 1F9D1-1F3FF-200D-2764-FE0F-200D-1F9D1-1F3FD
+    1F9D1-1F3FF-200D-2764-FE0F-200D-1F9D1-1F3FE 1F9D1-200D-1F33E 1F9D1-200D-1F373 1F9D1-200D-1F37C
+    1F9D1-200D-1F384 1F9D1-200D-1F393 1F9D1-200D-1F3A4 1F9D1-200D-1F3A8 1F9D1-200D-1F3EB 1F9D1-200D-1F3ED
+    1F9D1-200D-1F4BB 1F9D1-200D-1F4BC 1F9D1-200D-1F527 1F9D1-200D-1F52C 1F9D1-200D-1F680 1F9D1-200D-1F692
+    1F9D1-200D-1F91D-200D-1F9D1 1F9D1-200D-1F9AF 1F9D1-200D-1F9AF-200D-27A1-FE0F 1F9D1-200D-1F9B0
+    1F9D1-200D-1F9B1 1F9D1-200D-1F9B2 1F9D1-200D-1F9B3 1F9D1-200D-1F9BC 1F9D1-200D-1F9BC-200D-27A1-FE0F
+    1F9D1-200D-1F9BD 1F9D1-200D-1F9BD-200D-27A1-FE0F 1F9D1-200D-1F9D1-200D-1F9D2
+    1F9D1-200D-1F9D1-200D-1F9D2-200D-1F9D2 1F9D1-200D-1F9D2 1F9D1-200D-1F9D2-200D-1F9D2 1F9D1-200D-1FA70
+    1F9D1-200D-2695-FE0F 1F9D1-200D-2696-FE0F 1F9D1-200D-2708-FE0F 1F9D4-1F3FB-200D-2640-FE0F
+    1F9D4-1F3FB-200D-2642-FE0F 1F9D4-1F3FC-200D-2640-FE0F 1F9D4-1F3FC-200D-2642-FE0F
+    1F9D4-1F3FD-200D-2640-FE0F 1F9D4-1F3FD-200D-2642-FE0F 1F9D4-1F3FE-200D-2640-FE0F
+    1F9D4-1F3FE-200D-2642-FE0F 1F9D4-1F3FF-200D-2640-FE0F 1F9D4-1F3FF-200D-2642-FE0F 1F9D4-200D-2640-FE0F
+    1F9D4-200D-2642-FE0F 1F9D6-1F3FB-200D-2640-FE0F 1F9D6-1F3FB-200D-2642-FE0F 1F9D6-1F3FC-200D-2640-FE0F
+    1F9D6-1F3FC-200D-2642-FE0F 1F9D6-1F3FD-200D-2640-FE0F 1F9D6-1F3FD-200D-2642-FE0F
+    1F9D6-1F3FE-200D-2640-FE0F 1F9D6-1F3FE-200D-2642-FE0F 1F9D6-1F3FF-200D-2640-FE0F
+    1F9D6-1F3FF-200D-2642-FE0F 1F9D6-200D-2640-FE0F 1F9D6-200D-2642-FE0F 1F9D7-1F3FB-200D-2640-FE0F
+    1F9D7-1F3FB-200D-2642-FE0F 1F9D7-1F3FC-200D-2640-FE0F 1F9D7-1F3FC-200D-2642-FE0F
+    1F9D7-1F3FD-200D-2640-FE0F 1F9D7-1F3FD-200D-2642-FE0F 1F9D7-1F3FE-200D-2640-FE0F
+    1F9D7-1F3FE-200D-2642-FE0F 1F9D7-1F3FF-200D-2640-FE0F 1F9D7-1F3FF-200D-2642-FE0F 1F9D7-200D-2640-FE0F
+    1F9D7-200D-2642-FE0F 1F9D8-1F3FB-200D-2640-FE0F 1F9D8-1F3FB-200D-2642-FE0F 1F9D8-1F3FC-200D-2640-FE0F
+    1F9D8-1F3FC-200D-2642-FE0F 1F9D8-1F3FD-200D-2640-FE0F 1F9D8-1F3FD-200D-2642-FE0F
+    1F9D8-1F3FE-200D-2640-FE0F 1F9D8-1F3FE-200D-2642-FE0F 1F9D8-1F3FF-200D-2640-FE0F
+    1F9D8-1F3FF-200D-2642-FE0F 1F9D8-200D-2640-FE0F 1F9D8-200D-2642-FE0F 1F9D9-1F3FB-200D-2640-FE0F
+    1F9D9-1F3FB-200D-2642-FE0F 1F9D9-1F3FC-200D-2640-FE0F 1F9D9-1F3FC-200D-2642-FE0F
+    1F9D9-1F3FD-200D-2640-FE0F 1F9D9-1F3FD-200D-2642-FE0F 1F9D9-1F3FE-200D-2640-FE0F
+    1F9D9-1F3FE-200D-2642-FE0F 1F9D9-1F3FF-200D-2640-FE0F 1F9D9-1F3FF-200D-2642-FE0F 1F9D9-200D-2640-FE0F
+    1F9D9-200D-2642-FE0F 1F9DA-1F3FB-200D-2640-FE0F 1F9DA-1F3FB-200D-2642-FE0F 1F9DA-1F3FC-200D-2640-FE0F
+    1F9DA-1F3FC-200D-2642-FE0F 1F9DA-1F3FD-200D-2640-FE0F 1F9DA-1F3FD-200D-2642-FE0F
+    1F9DA-1F3FE-200D-2640-FE0F 1F9DA-1F3FE-200D-2642-FE0F 1F9DA-1F3FF-200D-2640-FE0F
+    1F9DA-1F3FF-200D-2642-FE0F 1F9DA-200D-2640-FE0F 1F9DA-200D-2642-FE0F 1F9DB-1F3FB-200D-2640-FE0F
+    1F9DB-1F3FB-200D-2642-FE0F 1F9DB-1F3FC-200D-2640-FE0F 1F9DB-1F3FC-200D-2642-FE0F
+    1F9DB-1F3FD-200D-2640-FE0F 1F9DB-1F3FD-200D-2642-FE0F 1F9DB-1F3FE-200D-2640-FE0F
+    1F9DB-1F3FE-200D-2642-FE0F 1F9DB-1F3FF-200D-2640-FE0F 1F9DB-1F3FF-200D-2642-FE0F 1F9DB-200D-2640-FE0F
+    1F9DB-200D-2642-FE0F 1F9DC-1F3FB-200D-2640-FE0F 1F9DC-1F3FB-200D-2642-FE0F 1F9DC-1F3FC-200D-2640-FE0F
+    1F9DC-1F3FC-200D-2642-FE0F 1F9DC-1F3FD-200D-2640-FE0F 1F9DC-1F3FD-200D-2642-FE0F
+    1F9DC-1F3FE-200D-2640-FE0F 1F9DC-1F3FE-200D-2642-FE0F 1F9DC-1F3FF-200D-2640-FE0F
+    1F9DC-1F3FF-200D-2642-FE0F 1F9DC-200D-2640-FE0F 1F9DC-200D-2642-FE0F 1F9DD-1F3FB-200D-2640-FE0F
+    1F9DD-1F3FB-200D-2642-FE0F 1F9DD-1F3FC-200D-2640-FE0F 1F9DD-1F3FC-200D-2642-FE0F
+    1F9DD-1F3FD-200D-2640-FE0F 1F9DD-1F3FD-200D-2642-FE0F 1F9DD-1F3FE-200D-2640-FE0F
+    1F9DD-1F3FE-200D-2642-FE0F 1F9DD-1F3FF-200D-2640-FE0F 1F9DD-1F3FF-200D-2642-FE0F 1F9DD-200D-2640-FE0F
+    1F9DD-200D-2642-FE0F 1F9DE-200D-2640-FE0F 1F9DE-200D-2642-FE0F 1F9DF-200D-2640-FE0F 1F9DF-200D-2642-FE0F
+    1FAF1-1F3FB-200D-1FAF2-1F3FC 1FAF1-1F3FB-200D-1FAF2-1F3FD 1FAF1-1F3FB-200D-1FAF2-1F3FE
+    1FAF1-1F3FB-200D-1FAF2-1F3FF 1FAF1-1F3FC-200D-1FAF2-1F3FB 1FAF1-1F3FC-200D-1FAF2-1F3FD
+    1FAF1-1F3FC-200D-1FAF2-1F3FE 1FAF1-1F3FC-200D-1FAF2-1F3FF 1FAF1-1F3FD-200D-1FAF2-1F3FB
+    1FAF1-1F3FD-200D-1FAF2-1F3FC 1FAF1-1F3FD-200D-1FAF2-1F3FE 1FAF1-1F3FD-200D-1FAF2-1F3FF
+    1FAF1-1F3FE-200D-1FAF2-1F3FB 1FAF1-1F3FE-200D-1FAF2-1F3FC 1FAF1-1F3FE-200D-1FAF2-1F3FD
+    1FAF1-1F3FE-200D-1FAF2-1F3FF 1FAF1-1F3FF-200D-1FAF2-1F3FB 1FAF1-1F3FF-200D-1FAF2-1F3FC
+    1FAF1-1F3FF-200D-1FAF2-1F3FD 1FAF1-1F3FF-200D-1FAF2-1F3FE 26D3-FE0F-200D-1F4A5 26F9-1F3FB-200D-2640-FE0F
+    26F9-1F3FB-200D-2642-FE0F 26F9-1F3FC-200D-2640-FE0F 26F9-1F3FC-200D-2642-FE0F 26F9-1F3FD-200D-2640-FE0F
+    26F9-1F3FD-200D-2642-FE0F 26F9-1F3FE-200D-2640-FE0F 26F9-1F3FE-200D-2642-FE0F 26F9-1F3FF-200D-2640-FE0F
+    26F9-1F3FF-200D-2642-FE0F 26F9-FE0F-200D-2640-FE0F 26F9-FE0F-200D-2642-FE0F 2764-FE0F-200D-1F525
+    2764-FE0F-200D-1FA79
+) }
+
 unless (caller) {
     $|=1;
     my $status=eval {main()};

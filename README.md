@@ -2,13 +2,39 @@
 
 *for macOS*　 ·　 **English** · [Français](README.fr.md)　 |　 [Sample report](examples/report.en.txt) · [Source code](JMC-Privacy-Inspector.command) · [Technical reference](docs/technical.en.md)
 
-![macOS · Perl 5 · English and French · 160 tests with synthetic data · No uploads · MIT](docs/status.en.svg)
+![macOS · Perl 5 · English and French · 187 tests with synthetic data · No uploads · MIT](docs/status.en.svg)
 
 **What traces of Claude and Codex remain on my Mac?** I wrote this tool to see what my Mac keeps after I update or remove an app.
 
 **The check runs in read-only mode.** It contacts no servers, changes no settings and deletes nothing. You can read the results and quit without saving a report.
 
-## New in 1.7.0
+## New in 1.7.1
+
+The stamp summarizes the findings. A separate amber **Partial scan** label indicates that some items could not be checked. Click it to see the limitations in section 12.
+
+- 🟢 **All clear** · The scan covered the selected scope and found no warning signs.
+- 🟢 **No issues detected** · The scan was partial. No warning signs were found in the items the inspector could check.
+- 🟠 **Review needed** · An observation needs context or a permission warrants confirmation. A record alone does not establish a transfer.
+- 🔴 **Problem** · Two entries in hosts conflict for the same domain and address family.
+- ⚪ **Inconclusive** · Too little data was available to draw a conclusion.
+
+Disabled checks are outside the selected scope.
+
+The **s-cdn.anthropic.com** row jumps to section 4. It describes IPv4 and IPv6 redirections found in hosts. Absence of a rule is neutral. The inspector does not change networking, count connection attempts or infer data transfers from these entries.
+
+The **I chose these permissions** checkbox is at the top of **Review permissions**, above the list of permissions. They remain visible in section 10. When they are the only reason for a warning, the stamp turns green. The Partial scan label remains visible when applicable. A change to recognized permissions requires a new confirmation.
+
+The app remembers only a fingerprint of permission settings for your account on this Mac. Uncheck the box or choose **Forget permission confirmation** on the home screen. Agent permissions stay unchanged.
+
+Click the logo to open **About** and see the version, build number, date and author.
+
+**Enable all checks** selects all four optional checks and expands the advanced options. Adjust individual switches or choose **Deselect all**. Only **Run check** starts a scan of your Mac.
+
+Joiners in recognized emoji such as 🏃‍♂️ no longer trigger a warning on their own in SKILL.md files. Other targeted invisible characters are still flagged.
+
+Choose **How can I block this domain?** below the stamp or in section 4 to open an offline guide. It explains possible effects, manual steps, verification and how to undo the change. The guide never asks for administrator privileges or changes settings.
+
+## Other available checks
 
 - **Agent permissions** · Review selected user rules for Claude Code, Codex, Cursor CLI and Gemini CLI. Project folders stay closed.
 - **SKILL.md files** · Check for invisible characters and instructions worth reviewing. You can also inspect one file before installation without executing it.
@@ -17,9 +43,9 @@
 
 ## Mac app
 
-**[Download the Mac app (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.0/jmc-privacy-inspector-1.7.0-macOS.zip)** · [SHA-256 checksum](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.0/jmc-privacy-inspector-1.7.0-macOS.zip.sha256)
+**[Download the Mac app (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.1/jmc-privacy-inspector-1.7.1-macOS.zip)** · [SHA-256 checksum](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.1/jmc-privacy-inspector-1.7.1-macOS.zip.sha256)
 
-For Intel and Apple silicon Macs running macOS 13 or later with system Perl. The app is signed with the Developer ID of TellMePlus SA and notarized by Apple.
+For Intel and Apple silicon Macs running macOS 13 or later with system Perl. The 1.7.1 distribution app is signed by TellMePlus SA and notarized by Apple.
 
 1. Unzip the file and open **JMC Privacy Inspector.app**. macOS may ask you to confirm the first launch. Leave security protections enabled.
 2. Select **View sample** to explore a fictional report. Choose **Run check** when you want to examine your Mac. All four optional checks are off by default.
@@ -47,11 +73,11 @@ The [fictional report](examples/report.en.txt) shows all four optional checks. C
 
 ## Source code and Terminal
 
-**[Download the 1.7.0 source code (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.0/jmc-privacy-inspector-1.7.0.zip)** · [SHA-256 checksum](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.0/jmc-privacy-inspector-1.7.0.zip.sha256)
+**[Download the 1.7.1 source code (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.1/jmc-privacy-inspector-1.7.1.zip)** · [SHA-256 checksum](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.1/jmc-privacy-inspector-1.7.1.zip.sha256)
 
 The source archive includes the [native app and build instructions](native/README.md). To use the standalone script in Terminal, follow these steps.
 
-1. Unzip the download and open **jmc-privacy-inspector-1.7.0**. The [plain-text script](JMC-Privacy-Inspector.command) is unsigned and has not been notarized. On a work Mac, follow your IT team’s guidance.
+1. Unzip the download and open **jmc-privacy-inspector-1.7.1**. The [plain-text script](JMC-Privacy-Inspector.command) is unsigned and has not been notarized. On a work Mac, follow your IT team’s guidance.
 2. Double-click **JMC-Privacy-Inspector.command**. If macOS prevents it from opening, keep the protections enabled and have the file checked. You can decline requests for access to protected data.
 3. Read the results in Terminal, especially **Scope and limitations**. You can leave browsers open. Reading large caches may take a few minutes.
 

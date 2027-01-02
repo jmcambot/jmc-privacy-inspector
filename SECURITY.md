@@ -6,13 +6,15 @@
 
 **Keep your diagnostic results on your Mac.** Even an aggregate report can reveal browser usage, dates and software versions. Keep real reports, screenshots, full URLs, log excerpts, titles, configuration files, Git diffs and client information out of public issues and pull requests. Use [the fictional example](examples/report.en.txt) to illustrate a question.
 
+The app remembers only a fingerprint of permission settings for your account on this Mac. Uncheck the box or choose **Forget permission confirmation** on the home screen. Agent permissions stay unchanged.
+
 Only open local snapshots you trust. JSON snapshots include the date and counts, including selected permission categories per agent. Keep them private. A skill check never executes its instructions. A match can be an example and a missing match cannot guarantee safety.
 
 MCP counts can reveal how you work. Keep server names, addresses, device identifiers and configuration private. The check never contacts a server or queries your Mac for hardware identifiers.
 
 The script reads local data under your account. It does not make any network requests. Saving a report is optional. Your own backup, sync or management tools may copy files or Terminal output. The script does not control those systems.
 
-The 1.7.0 Mac app carries a TellMePlus SA Developer ID signature and an Apple notarization ticket. The standalone `.command` file is unsigned. The app checks its embedded script before running it. Choose a private, unsynced folder for any report you save. Check the source before use. If macOS raises an alert, leave protections enabled and follow [Apple’s guidance](https://support.apple.com/en-us/102445). A matching SHA-256 checksum confirms file integrity only relative to the reference you trust.
+The 1.7.1 distribution app is signed by TellMePlus SA and notarized by Apple. The standalone `.command` file is unsigned. The app checks its embedded script before running it. Choose a private, unsynced folder for any report you save. Check the source before use. If macOS raises an alert, leave protections enabled and follow [Apple’s guidance](https://support.apple.com/en-us/102445). A matching SHA-256 checksum confirms file integrity only relative to the reference you trust.
 
 ### Reporting a security problem in this tool
 
@@ -28,9 +30,11 @@ N’ouvrez que des relevés locaux de confiance. Ils indiquent la date et des co
 
 Les compteurs MCP peuvent révéler vos habitudes. Gardez privés les noms de serveurs, adresses, identifiants matériels et réglages. Le diagnostic ne contacte aucun serveur et ne demande aucun identifiant matériel au Mac.
 
+L’application mémorise uniquement une empreinte de la configuration des droits pour votre compte sur ce Mac. Décochez la case ou choisissez **Oublier la confirmation des droits** à l’accueil. Les autorisations des agents restent inchangées.
+
 Le script lit des données locales dans votre session. Il ne fait aucune requête réseau. L’enregistrement du rapport est facultatif. Vos propres outils de sauvegarde, de synchronisation ou d’administration peuvent copier des fichiers ou la sortie du Terminal. Le script ne contrôle pas ces systèmes.
 
-L’application Mac 1.7.0 porte la signature Developer ID de TellMePlus SA et le ticket de notarisation d’Apple. Le fichier `.command` autonome est sans signature. L’application vérifie le script intégré avant de le lancer. Si vous enregistrez un rapport, choisissez un dossier privé non synchronisé. Vérifiez le code avant utilisation. En cas d’alerte, conservez les protections de macOS et suivez [les recommandations d’Apple](https://support.apple.com/fr-fr/102445). Une empreinte SHA-256 identique confirme l’intégrité du fichier par rapport à la référence choisie. Vérifiez aussi l’origine de cette référence.
+L’application de distribution 1.7.1 est signée par TellMePlus SA et notarisée par Apple. Le fichier `.command` autonome est sans signature. L’application vérifie le script intégré avant de le lancer. Si vous enregistrez un rapport, choisissez un dossier privé non synchronisé. Vérifiez le code avant utilisation. En cas d’alerte, conservez les protections de macOS et suivez [les recommandations d’Apple](https://support.apple.com/fr-fr/102445). Une empreinte SHA-256 identique confirme l’intégrité du fichier par rapport à la référence choisie. Vérifiez aussi l’origine de cette référence.
 
 ### Signaler un problème de sécurité de l’outil
 

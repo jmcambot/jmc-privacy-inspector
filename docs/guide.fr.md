@@ -1,6 +1,32 @@
 # JMC Privacy Inspector · Guide facultatif
 
-**Version 1.7.0** *pour macOS* · [Présentation](../README.fr.md) · [Fiche technique](technical.fr.md) · [English guide](guide.en.md)
+**Version 1.7.1** *pour macOS* · [Présentation](../README.fr.md) · [Fiche technique](technical.fr.md) · [English guide](guide.en.md)
+
+## Lire le tampon
+
+Le tampon résume les résultats du diagnostic. La mention orange **Contrôle partiel** indique séparément que certains éléments n’ont pas pu être vérifiés. Cliquez dessus pour consulter les limites en rubrique 12.
+
+- 🟢 **Tout va bien** · Le diagnostic a couvert le périmètre choisi et aucun signal ne demande vérification.
+- 🟢 **Aucun problème détecté** · Le contrôle est partiel. Aucun signal ne demande vérification dans les éléments accessibles.
+- 🟠 **À vérifier** · Une observation demande du contexte ou une autorisation mérite confirmation. Une trace ne prouve aucun envoi.
+- 🔴 **Problème** · Deux règles du fichier hosts se contredisent pour le même domaine et la même famille d’adresses.
+- ⚪ **Non concluant** · Trop peu de données ont pu être lues pour tirer une conclusion.
+
+Les contrôles désactivés restent hors du périmètre choisi.
+
+La ligne **s-cdn.anthropic.com** mène à la rubrique 4. Elle indique les redirections IPv4 et IPv6 trouvées dans hosts. L’absence de règle reste neutre. L’outil ne modifie pas le réseau, ne compte pas les tentatives de connexion et ne déduit aucun transfert de données de ces règles.
+
+La case **Je confirme avoir choisi ces droits** se trouve en haut du cadre **Droits à confirmer**, au-dessus de la liste des autorisations. Les droits restent visibles en rubrique 10. Quand ils sont le seul motif d’alerte, le tampon passe au vert. La mention « Contrôle partiel » reste visible si nécessaire. Une modification des droits reconnus demande une nouvelle confirmation.
+
+L’application mémorise uniquement une empreinte de la configuration des droits pour votre compte sur ce Mac. Décochez la case ou choisissez **Oublier la confirmation des droits** à l’accueil. Les autorisations des agents restent inchangées.
+
+Cliquez sur le logo pour ouvrir **À propos** et consulter la version, le numéro de compilation, la date et l’auteur.
+
+**Activer tous les tests** coche les quatre contrôles facultatifs et affiche les options avancées. Vous pouvez ajuster votre sélection ou choisir **Tout décocher**. Seul **Lancer le diagnostic** démarre l’analyse du Mac.
+
+Les jointures des emojis reconnus, comme 🏃‍♂️, ne déclenchent plus à elles seules une alerte dans les fichiers SKILL.md. Les autres caractères invisibles ciblés restent signalés.
+
+Le bouton **Comment bloquer ce domaine ?** est accessible sous le tampon et dans la rubrique 4. Il ouvre une fiche hors ligne. Elle explique les effets possibles, les étapes manuelles, la vérification et le retour en arrière. Cette fiche ne demande aucun droit administrateur et ne modifie aucun réglage.
 
 ## Avant et après une mise à jour
 
@@ -15,7 +41,7 @@ Les relevés utilisent le format JMC 1.7. Les anciens rapports texte et la sorti
 
 Utilisez **Vérifier un SKILL.md…** pour choisir un seul fichier local, sans diagnostic du Mac. Le contrôle automatique facultatif couvre les dossiers indiqués dans la fiche technique. Le diagnostic lit le texte sans exécuter les instructions. Le rapport groupe les signaux par famille et masque les noms et extraits. Pour isoler un doute, vérifiez un fichier à la fois.
 
-Relisez les passages concernés dans un éditeur qui affiche les caractères invisibles. Un émoji, une citation ou un exemple de sécurité peuvent déclencher un signal. Pour un agent, vérifiez si vous avez voulu lui donner l’accès indiqué. Une permission déclarée ne prouve pas qu’elle a été utilisée. Aucun bouton ne modifie les réglages.
+Relisez les passages concernés dans un éditeur qui affiche les caractères invisibles. Un émoji, une citation ou un exemple de sécurité peuvent déclencher un signal. Pour un agent, vérifiez si vous avez voulu lui donner l’accès indiqué. Une permission déclarée ne prouve pas qu’elle a été utilisée. Aucun bouton ne modifie les droits des agents.
 
 ## Guide du menu Terminal
 
@@ -101,6 +127,21 @@ La [documentation réseau d’Anthropic](https://code.claude.com/docs/fr/desktop
 Ces observations peuvent se recouper. Une seule entrée de cache peut alimenter plusieurs compteurs. Les dates affichées correspondent à la modification des fichiers de cache et peuvent différer de la date de la requête. Une entrée du fichier hosts décrit uniquement la configuration locale. L’outil la laisse inchangée et n’effectue aucun test réseau.
 
 **Les traces web et les marqueurs d’Umber Finch sont distincts.** Pour Umber Finch, l’outil recherche certains noms de fichiers et une mention dans les journaux locaux de l’application. Ces observations ne permettent de conclure ni à une activation, ni à une collecte, ni à une transmission. L’absence de résultat ne permet pas d’exclure une activité ancienne.
+
+### Comment bloquer ce domaine ?
+
+Cette option est facultative. Le bouton sous le tampon ou dans la rubrique 4 ouvre uniquement une fiche d’information. L’application ne lance aucune commande de blocage. Une redirection dans `/etc/hosts` concerne tous les utilisateurs de ce Mac. Certaines ressources de Claude pourraient ne plus se charger. Seul le nom exact indiqué est visé.
+
+1. Consultez la rubrique 4 d’un diagnostic réel. Si une règle existe déjà, si le contrôle est incomplet ou si votre Mac est géré, demandez conseil au service informatique. Si vous n’êtes pas sûr de pouvoir modifier et restaurer ce fichier système, laissez-le intact.
+2. Si vous administrez ce Mac et souhaitez poursuivre, sauvegardez d’abord `/etc/hosts` dans un emplacement privé. Dans le Finder, appuyez sur **⇧⌘G** et saisissez `/etc`. Ouvrez `hosts` avec un éditeur de texte brut autorisé à modifier ce fichier. Si l’éditeur propose de créer une copie, arrêtez-vous.
+3. Ajoutez uniquement les deux lignes suivantes à la fin du fichier. Gardez les autres entrées intactes et enregistrez sous le nom d’origine, sans extension. Ces lignes ne sont pas des commandes à exécuter.
+
+```text
+0.0.0.0  s-cdn.anthropic.com
+::       s-cdn.anthropic.com
+```
+
+**Vérification et retour en arrière** — Relancez le diagnostic et vérifiez les deux redirections IPv4 et IPv6 dans la rubrique 4. Pour annuler, retirez uniquement les deux lignes que vous venez d’ajouter, enregistrez puis relancez le diagnostic pour confirmer leur absence. Les caches, les connexions déjà ouvertes ou un autre mécanisme de résolution DNS peuvent limiter l’effet de cette règle. L’inspecteur ne mesure aucune tentative de connexion. Pour le format du fichier, consultez le manuel macOS `man 5 hosts`.
 
 ## 5. Si vous avez déjà décidé de ne plus utiliser Claude Desktop
 

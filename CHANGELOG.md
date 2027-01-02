@@ -2,6 +2,68 @@
 
 [English overview](README.md) · [Présentation en français](README.fr.md)
 
+## 1.7.1
+
+### Français
+
+Le tampon résume les résultats du diagnostic. La mention orange **Contrôle partiel** indique séparément que certains éléments n’ont pas pu être vérifiés. Cliquez dessus pour consulter les limites en rubrique 12.
+
+- 🟢 **Tout va bien** · Le diagnostic a couvert le périmètre choisi et aucun signal ne demande vérification.
+- 🟢 **Aucun problème détecté** · Le contrôle est partiel. Aucun signal ne demande vérification dans les éléments accessibles.
+- 🟠 **À vérifier** · Une observation demande du contexte ou une autorisation mérite confirmation. Une trace ne prouve aucun envoi.
+- 🔴 **Problème** · Deux règles du fichier hosts se contredisent pour le même domaine et la même famille d’adresses.
+- ⚪ **Non concluant** · Trop peu de données ont pu être lues pour tirer une conclusion.
+
+Les contrôles désactivés restent hors du périmètre choisi.
+
+La ligne **s-cdn.anthropic.com** mène à la rubrique 4. Elle indique les redirections IPv4 et IPv6 trouvées dans hosts. L’absence de règle reste neutre. L’outil ne modifie pas le réseau, ne compte pas les tentatives de connexion et ne déduit aucun transfert de données de ces règles.
+
+La case **Je confirme avoir choisi ces droits** se trouve en haut du cadre **Droits à confirmer**, au-dessus de la liste des autorisations. Les droits restent visibles en rubrique 10. Quand ils sont le seul motif d’alerte, le tampon passe au vert. La mention « Contrôle partiel » reste visible si nécessaire. Une modification des droits reconnus demande une nouvelle confirmation.
+
+L’application mémorise uniquement une empreinte de la configuration des droits pour votre compte sur ce Mac. Décochez la case ou choisissez **Oublier la confirmation des droits** à l’accueil. Les autorisations des agents restent inchangées.
+
+Cliquez sur le logo pour ouvrir **À propos** et consulter la version, le numéro de compilation, la date et l’auteur.
+
+**Activer tous les tests** coche les quatre contrôles facultatifs et affiche les options avancées. Vous pouvez ajuster votre sélection ou choisir **Tout décocher**. Seul **Lancer le diagnostic** démarre l’analyse du Mac.
+
+Les jointures des emojis reconnus, comme 🏃‍♂️, ne déclenchent plus à elles seules une alerte dans les fichiers SKILL.md. Les autres caractères invisibles ciblés restent signalés.
+
+Le bouton **Comment bloquer ce domaine ?** est accessible sous le tampon et dans la rubrique 4. Il ouvre une fiche hors ligne. Elle explique les effets possibles, les étapes manuelles, la vérification et le retour en arrière. Cette fiche ne demande aucun droit administrateur et ne modifie aucun réglage.
+
+Pour installer l’application universelle, choisissez **jmc-privacy-inspector-1.7.1-macOS.zip**. Elle est signée par TellMePlus SA et notarisée par Apple. Elle nécessite macOS 13 ou ultérieur avec le Perl du système.
+
+**jmc-privacy-inspector-1.7.1.zip** contient le script autonome non signé, les sources Swift, les 187 tests et la documentation sous licence MIT. Chaque ZIP dispose de sa propre empreinte SHA-256.
+
+### English
+
+The stamp summarizes the findings. A separate amber **Partial scan** label indicates that some items could not be checked. Click it to see the limitations in section 12.
+
+- 🟢 **All clear** · The scan covered the selected scope and found no warning signs.
+- 🟢 **No issues detected** · The scan was partial. No warning signs were found in the items the inspector could check.
+- 🟠 **Review needed** · An observation needs context or a permission warrants confirmation. A record alone does not establish a transfer.
+- 🔴 **Problem** · Two entries in hosts conflict for the same domain and address family.
+- ⚪ **Inconclusive** · Too little data was available to draw a conclusion.
+
+Disabled checks are outside the selected scope.
+
+The **s-cdn.anthropic.com** row jumps to section 4. It describes IPv4 and IPv6 redirections found in hosts. Absence of a rule is neutral. The inspector does not change networking, count connection attempts or infer data transfers from these entries.
+
+The **I chose these permissions** checkbox is at the top of **Review permissions**, above the list of permissions. They remain visible in section 10. When they are the only reason for a warning, the stamp turns green. The Partial scan label remains visible when applicable. A change to recognized permissions requires a new confirmation.
+
+The app remembers only a fingerprint of permission settings for your account on this Mac. Uncheck the box or choose **Forget permission confirmation** on the home screen. Agent permissions stay unchanged.
+
+Click the logo to open **About** and see the version, build number, date and author.
+
+**Enable all checks** selects all four optional checks and expands the advanced options. Adjust individual switches or choose **Deselect all**. Only **Run check** starts a scan of your Mac.
+
+Joiners in recognized emoji such as 🏃‍♂️ no longer trigger a warning on their own in SKILL.md files. Other targeted invisible characters are still flagged.
+
+Choose **How can I block this domain?** below the stamp or in section 4 to open an offline guide. It explains possible effects, manual steps, verification and how to undo the change. The guide never asks for administrator privileges or changes settings.
+
+Choose **jmc-privacy-inspector-1.7.1-macOS.zip** to install the universal app signed by TellMePlus SA and notarized by Apple. It requires macOS 13 or later with system Perl.
+
+**jmc-privacy-inspector-1.7.1.zip** includes the unsigned standalone script, Swift sources, 187 tests and documentation under the MIT license. Each ZIP has its own SHA-256 checksum.
+
 ## 1.7.0
 
 ### Français

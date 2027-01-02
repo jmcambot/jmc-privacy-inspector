@@ -1,8 +1,13 @@
 SYNTHETIC EXAMPLE • No Mac was scanned
 
-JMC Privacy Inspector    |    2027-01-01    |    v1.7.0
+JMC Privacy Inspector    |    2027-01-01    |    v1.7.1
 Current user • Read-only scan • No data sent by this script
 Partial scan. See the limitations at the end of this report.
+
+🟠 REVIEW NEEDED
+Review the flagged instructions before using this skill. Quoted examples can also match.
+s-cdn.anthropic.com  ·  No entry in hosts
+Partial scan
 
 Review first
   • Broad shell or write rules (Cursor CLI × 1)
@@ -44,6 +49,7 @@ A visit to claude.ai alone does not establish a request to the subdomain.
 
 4   LOCAL CONFIGURATION
 No local redirection for this domain in hosts.
+The inspector reads hosts without changing it. It does not observe or count connection attempts.
 No network connection was attempted.
 
 5   GLISTENING SUMMIT

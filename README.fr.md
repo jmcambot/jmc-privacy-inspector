@@ -2,13 +2,39 @@
 
 *pour macOS*　 ·　 [English](README.md) · **Français**　 |　 [Exemple de rapport](examples/report.fr.txt) · [Code source](JMC-Privacy-Inspector.command) · [Fiche technique](docs/technical.fr.md)
 
-![macOS · Perl 5 · Français et anglais · 160 tests sur données fictives · Sans envoi · MIT](docs/status.fr.svg)
+![macOS · Perl 5 · Français et anglais · 187 tests sur données fictives · Sans envoi · MIT](docs/status.fr.svg)
 
 **Quelles traces de Claude et de Codex restent sur mon Mac ?** J’ai créé cet outil pour voir ce que mon Mac conserve après une mise à jour ou une désinstallation.
 
 **Le diagnostic s’exécute en lecture seule.** Il ne contacte aucun serveur, ne modifie aucun réglage et ne supprime rien. Vous pouvez consulter le résultat et quitter sans l’enregistrer.
 
-## Nouveautés de la version 1.7.0
+## Nouveautés de la version 1.7.1
+
+Le tampon résume les résultats du diagnostic. La mention orange **Contrôle partiel** indique séparément que certains éléments n’ont pas pu être vérifiés. Cliquez dessus pour consulter les limites en rubrique 12.
+
+- 🟢 **Tout va bien** · Le diagnostic a couvert le périmètre choisi et aucun signal ne demande vérification.
+- 🟢 **Aucun problème détecté** · Le contrôle est partiel. Aucun signal ne demande vérification dans les éléments accessibles.
+- 🟠 **À vérifier** · Une observation demande du contexte ou une autorisation mérite confirmation. Une trace ne prouve aucun envoi.
+- 🔴 **Problème** · Deux règles du fichier hosts se contredisent pour le même domaine et la même famille d’adresses.
+- ⚪ **Non concluant** · Trop peu de données ont pu être lues pour tirer une conclusion.
+
+Les contrôles désactivés restent hors du périmètre choisi.
+
+La ligne **s-cdn.anthropic.com** mène à la rubrique 4. Elle indique les redirections IPv4 et IPv6 trouvées dans hosts. L’absence de règle reste neutre. L’outil ne modifie pas le réseau, ne compte pas les tentatives de connexion et ne déduit aucun transfert de données de ces règles.
+
+La case **Je confirme avoir choisi ces droits** se trouve en haut du cadre **Droits à confirmer**, au-dessus de la liste des autorisations. Les droits restent visibles en rubrique 10. Quand ils sont le seul motif d’alerte, le tampon passe au vert. La mention « Contrôle partiel » reste visible si nécessaire. Une modification des droits reconnus demande une nouvelle confirmation.
+
+L’application mémorise uniquement une empreinte de la configuration des droits pour votre compte sur ce Mac. Décochez la case ou choisissez **Oublier la confirmation des droits** à l’accueil. Les autorisations des agents restent inchangées.
+
+Cliquez sur le logo pour ouvrir **À propos** et consulter la version, le numéro de compilation, la date et l’auteur.
+
+**Activer tous les tests** coche les quatre contrôles facultatifs et affiche les options avancées. Vous pouvez ajuster votre sélection ou choisir **Tout décocher**. Seul **Lancer le diagnostic** démarre l’analyse du Mac.
+
+Les jointures des emojis reconnus, comme 🏃‍♂️, ne déclenchent plus à elles seules une alerte dans les fichiers SKILL.md. Les autres caractères invisibles ciblés restent signalés.
+
+Le bouton **Comment bloquer ce domaine ?** est accessible sous le tampon et dans la rubrique 4. Il ouvre une fiche hors ligne. Elle explique les effets possibles, les étapes manuelles, la vérification et le retour en arrière. Cette fiche ne demande aucun droit administrateur et ne modifie aucun réglage.
+
+## Autres contrôles disponibles
 
 - **Autorisations des agents** · Consultez les règles déclarées de Claude Code, Codex, Cursor CLI et Gemini CLI. Le diagnostic reste dans les réglages de la session.
 - **Fichiers SKILL.md** · Repérez certains caractères invisibles et des consignes à vérifier. Vous pouvez aussi examiner un seul fichier avant son installation, sans l’exécuter.
@@ -17,9 +43,9 @@
 
 ## Application Mac
 
-**[Télécharger l’application Mac (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.0/jmc-privacy-inspector-1.7.0-macOS.zip)** · [Empreinte SHA-256](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.0/jmc-privacy-inspector-1.7.0-macOS.zip.sha256)
+**[Télécharger l’application Mac (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.1/jmc-privacy-inspector-1.7.1-macOS.zip)** · [Empreinte SHA-256](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.1/jmc-privacy-inspector-1.7.1-macOS.zip.sha256)
 
-Pour Mac Intel et Apple Silicon sous macOS 13 ou ultérieur avec le Perl du système. L’application est signée avec le certificat Developer ID de TellMePlus SA et notarisée par Apple.
+Pour Mac Intel et Apple Silicon sous macOS 13 ou ultérieur avec le Perl du système. L’application de distribution 1.7.1 est signée par TellMePlus SA et notarisée par Apple.
 
 1. Décompressez le ZIP et ouvrez **JMC Privacy Inspector.app**. macOS peut demander une confirmation à la première ouverture. Gardez ses protections actives.
 2. Cliquez sur **Voir un exemple** pour découvrir un rapport fictif. Choisissez **Lancer le diagnostic** pour examiner votre Mac. Les quatre contrôles facultatifs sont désactivés par défaut.
@@ -47,11 +73,11 @@ Le [rapport fictif](examples/report.fr.txt) montre les quatre contrôles faculta
 
 ## Code source et Terminal
 
-**[Télécharger les sources 1.7.0 (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.0/jmc-privacy-inspector-1.7.0.zip)** · [Empreinte SHA-256](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.0/jmc-privacy-inspector-1.7.0.zip.sha256)
+**[Télécharger les sources 1.7.1 (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.1/jmc-privacy-inspector-1.7.1.zip)** · [Empreinte SHA-256](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.1/jmc-privacy-inspector-1.7.1.zip.sha256)
 
 L’archive contient [les sources de l’application et les instructions de compilation](native/README.md). Pour utiliser le script autonome dans Terminal, suivez ces étapes.
 
-1. Décompressez le ZIP et ouvrez le dossier **jmc-privacy-inspector-1.7.0**. Le [script en texte clair](JMC-Privacy-Inspector.command) est sans signature ni notarisation. Sur un Mac professionnel, suivez les consignes du service informatique.
+1. Décompressez le ZIP et ouvrez le dossier **jmc-privacy-inspector-1.7.1**. Le [script en texte clair](JMC-Privacy-Inspector.command) est sans signature ni notarisation. Sur un Mac professionnel, suivez les consignes du service informatique.
 2. Double-cliquez sur **JMC-Privacy-Inspector.command**. Si macOS empêche l’ouverture, gardez ses protections actives et faites vérifier le fichier. Vous pouvez refuser l’accès aux données protégées.
 3. Lisez le résultat dans Terminal, en particulier la rubrique **Portée et limites**. Vous pouvez laisser les navigateurs ouverts. La lecture des caches peut prendre quelques minutes.
 

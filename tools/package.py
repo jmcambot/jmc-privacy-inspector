@@ -18,8 +18,8 @@ FILES = (
     "docs/guide.en.md", "docs/guide.fr.md", "docs/status.en.svg", "docs/status.fr.svg",
     "docs/technical.en.md", "docs/technical.fr.md",
     "examples/synthetic.json", "examples/report.en.txt", "examples/report.fr.txt",
-    "native/Inspector.swift", "native/Icon.swift", "native/build.py", "native/README.md",
-    "tests/test_inspector17.py", "tests/test_native.py", "tests/test_choices.py", "tests/test_languages.py", "tests/test_release.py",
+    "native/About.jpg", "native/Inspector.swift", "native/Icon.swift", "native/build.py", "native/README.md",
+    "tests/test_verdict.py", "tests/test_inspector17.py", "tests/test_native.py", "tests/test_choices.py", "tests/test_languages.py", "tests/test_release.py",
     "tests/test_scan.py", "tools/example.pl", "tools/package.py",
 )
 
@@ -31,6 +31,11 @@ def inputs():
         if not path.is_file() or path.resolve() != path:
             raise SystemExit(f"Missing file or symlink: {name}")
         data = path.read_bytes()
+        if name == "native/About.jpg":
+            if not data.startswith(b"\xff\xd8\xff") or not data.endswith(b"\xff\xd9"):
+                raise SystemExit("Expected a JPEG illustration")
+            result[name] = data
+            continue
         data.decode("utf-8")
         if not data or b"\0" in data:
             raise SystemExit(f"Expected nonempty text: {name}")

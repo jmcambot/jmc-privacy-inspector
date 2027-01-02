@@ -1,8 +1,13 @@
 EXEMPLE FICTIF • Aucun Mac analysé
 
-JMC Privacy Inspector    |    2027-01-01    |    v1.7.0
+JMC Privacy Inspector    |    2027-01-01    |    v1.7.1
 Session courante • Lecture seule • Aucune transmission par le script
 Contrôle partiel. Voir les limites en fin de rapport.
+
+🟠 À VÉRIFIER
+Relisez les consignes signalées avant utilisation. Une simple citation peut déclencher ce signal.
+s-cdn.anthropic.com  ·  Aucune règle dans hosts
+Contrôle partiel
 
 À examiner en priorité
   • Règles larges de commande ou d’écriture (Cursor CLI × 1)
@@ -44,6 +49,7 @@ Une visite de claude.ai ne suffit pas à établir un appel au sous-domaine.
 
 4   CONFIGURATION LOCALE
 Aucune redirection locale du domaine dans hosts.
+L’outil lit le fichier hosts sans le modifier. Il ne surveille ni ne compte les tentatives de connexion.
 Aucune connexion réseau n’a été tentée.
 
 5   GLISTENING SUMMIT
