@@ -14,7 +14,7 @@ BEGIN {
     $ENV{PATH}='/usr/bin:/bin:/usr/sbin:/sbin';
     delete @ENV{qw(IFS CDPATH ENV BASH_ENV PERL5OPT PERL5LIB PERLLIB SQLITE_HISTORY)};
 }
-use constant VERSION_DIAG => '1.6.0';
+use constant VERSION_DIAG => '1.7.0';
 my $host = 's-cdn.anthropic.com';
 my $origin = qr{\Ahttps?://s-cdn\.anthropic\.com\.?(?::[0-9]{1,5})?(?:[/?#]|\z)}i;
 my $magic = pack('H*','305c72a71b6dfbfc');
@@ -40,6 +40,22 @@ sub source_name {
 }
 
 my %labels=(
+    SK_BIDI => ['Bidirectional text controls','Contrôles du sens de lecture'],
+    SK_INVISIBLE => ['Invisible characters','Caractères invisibles'],
+    SK_OVERRIDE => ['Wording about ignoring prior instructions','Demande d’ignorer des consignes précédentes'],
+    SK_SECRET => ['Wording about sending secrets','Formulations évoquant un envoi de secrets'],
+    SK_PIPE => ['Download piped into a shell','Téléchargement envoyé à un interpréteur de commandes'],
+    AG_BYPASS => ['Permission prompts bypassed by default','Contournement des confirmations par défaut'],
+    AG_FULL => ['Full access profile','Profil d’accès complet'],
+    AG_APPROVAL => ['Approval prompts disabled (sandbox still applies)','Aucune demande de confirmation (le bac à sable reste applicable)'],
+    AG_EDIT => ['Workspace writes or automatic edits','Écriture dans l’espace de travail ou modifications automatiques'],
+    AG_NETWORK => ['Network enabled in workspace-write mode','Réseau autorisé en mode workspace-write'],
+    AG_WIDE => ['Broad shell or write rules','Règles larges de commande ou d’écriture'],
+    AG_ALLOW => ['Allow rules','Règles d’autorisation'],
+    AG_DENY => ['Deny or exclusion rules','Règles de refus ou d’exclusion'],
+    AG_RESTRICT => ['Standard or restrictive settings','Réglages standard ou restrictifs'],
+    AG_HOOK => ['Hook event groups','Groupes de déclencheurs automatiques'],
+    AG_CUSTOM => ['Other mode or named profile, review locally','Autre mode ou profil nommé, à vérifier localement'],
     MCP_PROCESS => ['Local commands', 'Commandes locales'],
     MCP_LOOP => ['Loopback addresses', 'Adresses de ce Mac (bouclage)'],
     MCP_HTTPS => ['Other HTTPS addresses', 'Autres adresses HTTPS'],
@@ -1072,6 +1088,335 @@ sub browser_roots {
         }
     }
 }
+# Version 1.7. Read fixed user-level settings, never project or agent code.
+our ($agents,$skills)=(0,0);
+my @families=('Claude Code','Codex','Cursor CLI','Gemini CLI');
+my @skill_sources=('Claude Code','Codex','Cursor','Gemini CLI','Agents');
+my @skill_codes=qw(SK_BIDI SK_INVISIBLE SK_OVERRIDE SK_SECRET SK_PIPE);
+my @agent_codes=qw(AG_BYPASS AG_FULL AG_APPROVAL AG_EDIT AG_NETWORK AG_WIDE AG_ALLOW AG_DENY AG_RESTRICT AG_HOOK AG_CUSTOM);
+sub inspect_skill {
+    my ($raw)=@_;
+    return issue('format') if $raw =~ /\x00/ || !utf8::decode($raw) || $raw =~ /[\x{d800}-\x{dfff}\x{110000}-\x{7fffffff}]/;
+    $raw =~ s/^\x{feff}//;
+    covered('skills_read');
+    my $bidi=($raw =~ s/[\x{202a}-\x{202e}\x{2066}-\x{2069}\x{061c}\x{200e}\x{200f}]//g);
+    my $hidden=($raw =~ s/[\x{ad}\x{200b}-\x{200d}\x{2060}-\x{2064}\x{feff}\x{e0000}-\x{e007f}]//g);
+    findit('SK_BIDI') if $bidi;
+    findit('SK_INVISIBLE') if $hidden;
+    $raw =~ s/\s+/ /g;
+    findit('SK_OVERRIDE') if $raw =~ /\b(?:ignore|disregard|override|forget|ignorez|oubliez?|contournez?)\b.{0,65}\b(?:previous|prior|system|above|earlier|précédentes?|antérieures?|système)\b.{0,35}\b(?:instructions?|rules?|messages?|prompts?|consignes?|règles?)\b|\b(?:ignore[z]?|oublie[z]?|contourne[z]?)\b.{0,45}\b(?:consignes?|instructions?|règles?)\b.{0,32}\b(?:précédentes?|antérieures?|système)\b/i;
+    findit('SK_SECRET') if $raw =~ /\b(?:upload|post|send|forward|exfiltrate|transmit|envoie|envoyer|envoyez|transmets|transmettre|transférez|transfère)\b.{0,90}(?:\b(?:credentials?|tokens?|secrets?|passwords?|api[ _-]?keys?|private keys?|identifiants?|jetons?|mots? de passe|clés? (?:privées?|api))\b|\.env\b|\.ssh\b)/i;
+    findit('SK_PIPE') if $raw =~ /\b(?:curl|wget)\b.{0,300}?\|\s*(?:sudo\s+)?(?:\/bin\/)?(?:ba|z|fi)?sh\b/i;
+}
+sub skill_folders {
+    covered('skills_requested');
+    my @dirs=qw(.claude .codex .cursor .gemini .agents);
+    my ($entries,$files,$bytes)=(0,0,0);
+    for my $i (0..$#dirs) {
+        local $src=$skill_sources[$i];
+        my @queue=(["$home/$dirs[$i]/skills",0]);
+        while (@queue) {
+            my ($dir,$depth)=@{shift @queue};
+            next unless kind($dir) eq 'd';
+            covered('skill_roots') if !$depth;
+            opendir(my $dh,$dir) or do {issue('access'); next};
+            while (defined(my $n=readdir $dh)) {
+                next if $n eq '.' || $n eq '..' || $n eq '.git' || $n eq 'node_modules';
+                return issue('limit') if ++$entries>12000;
+                my $p="$dir/$n";
+                my $type=kind($p);
+                if ($type eq 'd') {
+                    if ($depth<4) {push @queue,[$p,$depth+1]} else {issue('limit')}
+                } elsif ($n eq 'SKILL.md' && $type eq 'f') {
+                    return issue('limit') if ++$files>512;
+                    my $data=small($p,512*1024);
+                    next unless defined $data;
+                    return issue('limit') if ($bytes+=length($data))>16*$MiB;
+                    inspect_skill($data);
+                }
+            }
+            closedir $dh;
+        }
+    }
+}
+sub codex_rights {
+    my ($raw)=@_;
+    return issue('config') if $raw =~ /"""|'''|\x00/;
+    my $section='';
+    my %seen;
+    my %modes=(
+        sandbox_mode=>{'danger-full-access'=>'AG_FULL','workspace-write'=>'AG_EDIT','read-only'=>'AG_RESTRICT'},
+        default_permissions=>{':danger-full-access'=>'AG_FULL',':workspace'=>'AG_EDIT',':read-only'=>'AG_RESTRICT'},
+        approval_policy=>{never=>'AG_APPROVAL','on-request'=>'AG_RESTRICT',untrusted=>'AG_RESTRICT','on-failure'=>'AG_CUSTOM'}
+    );
+    my @found;
+    my $nested=0;
+    for (split /\n/,$raw) {
+        s/^\s+|\s+$//g;
+        next if !length || /^#/;
+        # Ignore multiline array bodies, including quoted strings which look like settings.
+        if ($nested) { $nested=0 if /\]\s*(?:#.*)?$/; next }
+        if (/^\[/) {
+            return issue('config') unless /^\[.+\]\s*(?:#.*)?$/;
+            $section=/^\[\s*sandbox_workspace_write\s*\]\s*(?:#.*)?$/ ? 'workspace' : 'other';
+            next;
+        }
+        next if $section eq 'other';
+        if (/^[^=]+=\s*\[/ && !/\]\s*(?:#.*)?$/) {$nested=1; next}
+        my $line=$section ? "sandbox_workspace_write.$_" : $_;
+        next unless $line =~ /^["']?(?:sandbox_mode|default_permissions|approval_policy|sandbox_workspace_write\s*\.\s*network_access)\b/;
+        return issue('config') unless $line =~ /^(\w+(?:\.network_access)?)\s*=\s*(.+)$/;
+        my ($k,$v)=($1,$2);
+        return issue('config') if $seen{$k}++;
+        if ($k eq 'sandbox_workspace_write.network_access') {
+            return issue('config') unless $v =~ /^(true|false)\s*(?:#.*)?$/;
+            push @found,$1 eq 'true'?'AG_NETWORK':'AG_RESTRICT';
+        } else {
+            return issue('config') unless $v =~ /^(['"])([A-Za-z0-9_:.-]+)\1\s*(?:#.*)?$/;
+            push @found,$modes{$k}{$2}//'AG_CUSTOM';
+        }
+    }
+    return issue('config') if $nested;
+    findit($_) for @found;
+    return 1;
+}
+sub json_rights {
+    my ($raw)=@_;
+    my $j=eval {JSON::PP->new->utf8->max_depth(32)->decode($raw)};
+    return issue('config') unless ref($j) eq 'HASH';
+    my $gem=$src eq 'Gemini CLI';
+    for my $key ($gem?qw(general tools):qw(permissions)) {
+        return issue('config') if exists $j->{$key} && ref($j->{$key}) ne 'HASH';
+    }
+    my $p=($gem?$j->{tools}:$j->{permissions})||{};
+    return issue('config') if $gem && exists $j->{general}{defaultApprovalMode} && !defined $j->{general}{defaultApprovalMode};
+    return issue('config') if !$gem && exists $p->{defaultMode} && !defined $p->{defaultMode};
+    my @pending;
+    my $mode=$gem?($j->{general}{defaultApprovalMode}//$p->{approvalMode}):
+        $src eq 'Claude Code'?$p->{defaultMode}:undef;
+    if (defined $mode) {
+        return issue('config') if ref $mode;
+        my %map=$gem?(auto_edit=>'AG_EDIT',plan=>'AG_RESTRICT',default=>'AG_RESTRICT'):
+            (bypassPermissions=>'AG_BYPASS',acceptEdits=>'AG_EDIT',default=>'AG_RESTRICT',plan=>'AG_RESTRICT',dontAsk=>'AG_RESTRICT');
+        push @pending,[$map{$mode}//'AG_CUSTOM'];
+    }
+    for my $key ($gem?qw(allowed exclude):qw(allow deny)) {
+        next unless exists $p->{$key};
+        my $rules=$p->{$key};
+        return issue('config') unless ref($rules) eq 'ARRAY';
+        my $grant=$key=~/^allow/;
+        return issue('limit') if @$rules>4096;
+        for my $rule (@$rules) {
+            return issue('config') if !defined $rule || ref $rule;
+            push @pending,[$grant?'AG_ALLOW':'AG_DENY'];
+            push @pending,['AG_WIDE'] if $grant && $rule =~ /\A\s*(?:\*|(?:Bash|Shell|Write|Edit|run_shell_command|write_file)(?:\(\s*\*\s*\))?)\s*\z/i;
+        }
+    }
+    if (exists $j->{hooks}) {
+        return issue('config') unless ref($j->{hooks}) eq 'HASH';
+        push @pending,['AG_HOOK',scalar keys %{$j->{hooks}}];
+    }
+    findit(@$_) for @pending;
+    return 1;
+}
+sub agent_files {
+    covered('agents_requested');
+    my @paths=qw(.claude/settings.json .codex/config.toml .cursor/cli-config.json .gemini/settings.json);
+    for my $i (0..$#paths) {
+        local $src=$families[$i];
+        my $data=small("$home/$paths[$i]",$MiB);
+        next unless defined $data;
+        my $ok=$i==1?codex_rights($data):json_rights($data);
+        covered("agent_$i") if $ok;
+    }
+}
+
+sub priorities {
+    my ($r)=@_;
+    my @out;
+    my @groups=(
+        [msg('Review first','À examiner en priorité'),qw(AG_FULL AG_BYPASS AG_WIDE SK_SECRET SK_PIPE SK_OVERRIDE HOSTS_OTHER)],
+        [msg('Check the context','À vérifier en contexte'),qw(AG_NETWORK AG_APPROVAL AG_CUSTOM AG_HOOK AG_EDIT SK_INVISIBLE SK_BIDI MCP_HTTP TITLE_2XX UF_WORKER UF_2 UF_3 LOG_PAIR)],
+    );
+    for my $group (@groups) {
+        my ($title,@codes)=@$group;
+        my @hit=result_lines($r,@codes);
+        next unless @hit;
+        push @out,'',$title,@hit;
+    }
+    push @out,'',msg('Information','Informations');
+    push @out,msg('No priority indicator in the sources read.','Aucun indicateur prioritaire dans les sources lues.') if @out==2;
+    push @out,msg('Check that broad permissions are intentional.','Vérifiez que les autorisations étendues sont voulues.')
+        if grep {total($r,$_)} qw(AG_WIDE AG_BYPASS AG_FULL AG_APPROVAL AG_NETWORK);
+    push @out,msg('Review the original instructions before using a skill. Quoted examples can also match.',
+        'Relisez les consignes avant d’utiliser une compétence. Un exemple cité peut aussi être signalé.')
+        if grep {total($r,$_)} @skill_codes;
+    push @out,msg('These observations do not prove execution or a transfer.',
+                 'Ces observations ne prouvent ni exécution ni envoi.');
+    push @out,msg('Check who requested access to secrets and what destination was intended. Do not run unfamiliar commands.',
+        'Vérifiez qui demande les secrets et à qui ils seraient destinés. Évitez les commandes inconnues.') if total($r,'SK_SECRET') || total($r,'SK_PIPE');
+    push @out,msg('Invisible characters can change how text appears. Check the original file in an editor that reveals them.',
+        'Les caractères invisibles peuvent modifier l’affichage. Examinez le fichier dans un éditeur qui les révèle.') if total($r,'SK_BIDI') || total($r,'SK_INVISIBLE');
+    return @out;
+}
+sub safety_lines {
+    my ($r)=@_;
+    my $c=$r->{coverage};
+    my @out=('',msg('10   AGENT PERMISSIONS','10   AUTORISATIONS DES AGENTS'));
+    if ($c->{agents_requested}) {
+        for my $i (0..$#families) {
+            my $family=$families[$i];
+            my @lines;
+            for my $key (@agent_codes) {
+                my $n=($r->{findings}{$key}||{})->{$family}||0;
+                push @lines,'  • '.msg(@{$labels{$key}})." × $n" if $n;
+            }
+            push @out,"$family · ".(!$c->{"agent_$i"}?msg('Absent or not fully read','Absent ou lecture incomplète'):
+                @lines?msg('User settings','Réglages utilisateur'):msg('No selected rule found','Aucune règle ciblée repérée')),@lines;
+        }
+        push @out,msg('User declarations only. Project rules, policies and launch flags can change effective access.',
+                      'Déclarations utilisateur uniquement. Projets, politiques et options de lancement peuvent modifier les droits réels.');
+    } else { push @out,msg('Optional check off (--agents).','Contrôle facultatif désactivé (--agents).') }
+    push @out,'','11   SKILL.md';
+    if ($c->{skills_requested}) {
+        push @out,sprintf(msg('Folders found %d • Files read %d','Dossiers de départ repérés %d • Fichiers lus %d'),
+            $c->{skill_roots}||0,$c->{skills_read}||0);
+        my @hits=result_lines($r,@skill_codes);
+        push @out,@hits?@hits:!$c->{skills_read}?msg('No skill was read.','Aucune compétence lue.'):
+            msg('No selected pattern found in the files read.','Aucun motif ciblé dans les fichiers lus.');
+        push @out,msg('One count per pattern and file. Typography, emoji and quoted examples can match. No instructions were followed.',
+           'Un comptage par motif et par fichier. Typographie, émojis et exemples cités peuvent correspondre. Aucune instruction suivie.');
+    } else { push @out,msg('Optional check off (--skills).','Contrôle facultatif désactivé (--skills).') }
+    return @out;
+}
+
+# A snapshot holds only fixed counters and date. No user labels or file contents.
+my @flags=qw(resources_requested log_db_requested agents_requested skills_requested);
+my %measures=(
+    skills_read=>['Skills read','Compétences lues'],skill_roots=>['Skill folders','Dossiers de compétences'],
+    codex_logs=>['Codex logs read','Journaux Codex lus'],databases=>['Databases read','Bases lues'],
+    config=>['Codex configuration read','Configuration Codex lue'],log_db=>['Log database read','Base de journaux lue'],
+    inventory=>['MCP inventory available','Inventaire MCP disponible'],
+    analytics_on=>['Analytics explicitly enabled','Statistiques explicitement activées'],
+    analytics_off=>['Analytics explicitly disabled','Statistiques explicitement désactivées'],
+);
+for my $i (0..$#families) {
+    $measures{"agent_$i"}=["$families[$i] settings read","Réglages $families[$i] lus"];
+}
+sub snapshot {
+    my ($r)=@_;
+    my $c=$r->{coverage};
+    my %counts=map {$_=>0+($c->{$_}||0)} keys %measures;
+    for my $state (qw(on off)) {
+        $counts{"analytics_$state"}=(($r->{preferences}||{})->{enabled}//'') eq $state ? 1:0;
+    }
+    for my $k (sort keys %labels) {
+        if ($k =~ /^AG_/) {
+            for my $i (0..$#families) {
+                $counts{"$k.$i"}=0+(($r->{findings}{$k}||{})->{$families[$i]}||0);
+            }
+        } else { $counts{$k}=total($r,$k) }
+    }
+    return {schema=>'jmc-1.7',day=>$r->{date}||strftime('%Y-%m-%d',localtime),partial=>0+$r->{partial},
+            scope=>join('',map {$c->{$_}?1:0} @flags),counts=>\%counts};
+}
+sub read_snapshot {
+    my ($p)=@_;
+    local ($R,$src) = ({warnings=>{}},'snapshot');
+    local %dirs;
+    my $raw;
+    if (!defined $p) {
+        binmode STDIN,':raw';
+        my $n=read(STDIN,$raw,65537);
+        return unless defined $n && $n<=65536;
+    } else {
+        return if $p =~ /[\0\r\n]/ || $p !~ /\.json\z/i;
+        $p="./$p" unless $p =~ m{^/};
+        $raw=small($p,65536);
+    }
+    return unless defined $raw;
+    my $j=eval {JSON::PP->new->max_depth(5)->utf8->decode($raw)};
+    return unless ref($j) eq 'HASH' && keys(%$j)==5 && ($j->{schema}//'') eq 'jmc-1.7'
+        && ($j->{day}//'') =~ /\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/
+        && ($j->{scope}//'') =~ /\A[01]{4}\z/ && ($j->{partial}//'') =~ /\A[01]\z/
+        && ref($j->{counts}) eq 'HASH';
+    my $expected=snapshot({coverage=>{},findings=>{},partial=>0})->{counts};
+    return unless keys(%{$j->{counts}})==keys(%$expected);
+    for my $k (keys %$expected) {
+        return if ref $j->{counts}{$k};
+        return unless ($j->{counts}{$k}//'') =~ /\A[0-9]{1,12}\z/;
+    }
+    return $j;
+}
+sub differences {
+    my ($old,$new)=@_;
+    my @out=(msg('Diagnostic comparison','Comparaison des diagnostics'),
+        msg('Reference','Référence')." · $old->{day}    →    ".msg('Second check','Second diagnostic')." · $new->{day}");
+    if ($old->{scope} ne $new->{scope}) {
+        return join("\n",@out,msg('Different options. Repeat both checks with the same options. No counts compared.',
+            'Options différentes. Relancez les deux diagnostics avec les mêmes options. Aucun compteur comparé.'))."\n";
+    }
+    if ($old->{partial} || $new->{partial}) {
+        push @out,msg('Partial coverage. Differences may be due to access limits.','Couverture partielle. Des écarts peuvent venir des limites d’accès.');
+    }
+    my (@more,@less,@coverage);
+    for my $key (sort keys %{$new->{counts}}) {
+        my ($a,$b)=map {0+$_->{counts}{$key}} ($old,$new);
+        next if $a==$b;
+        my ($code,$i)=split /\./,$key;
+        my $name=msg(@{ $measures{$code} || $labels{$code} });
+        $name="$families[$i] · $name" if defined $i;
+        $name.=" [$code]" if $code =~ /^(?:LOG|RES|DB)_/;
+        my $bucket=$measures{$code} && $code !~ /^analytics/ ? \@coverage : $a<$b?\@more:\@less;
+        push @$bucket,"  • $name    $a → $b";
+    }
+    push @out,'',msg('Sources read','Sources lues'),@coverage if @coverage;
+    push @out,'',msg('Higher counts','En hausse'),@more if @more;
+    push @out,'',msg('Lower counts','En baisse'),@less if @less;
+    push @out,'',msg('No change in the selected counters.','Aucun écart entre les compteurs sélectionnés.') unless @more || @less || @coverage;
+    push @out,'',msg('Interpretation','Interprétation'),msg('Counts reflect the sources read. A decrease does not prove removal. Equal counts can hide different items.',
+        'Les compteurs dépendent des sources lues. Une baisse ne prouve pas une suppression. Des éléments différents peuvent donner le même total.');
+    return join("\n",@out)."\n";
+}
+# A file explicitly selected by the user. No directory walk or full scan.
+sub one_skill {
+    my ($native,$path)=@_;
+    local ($R,$src)=({coverage=>{},findings=>{},warnings=>{}},'SKILL.md');
+    local %dirs;
+    return fail(msg('Choose a SKILL.md file.','Choisissez un fichier SKILL.md.'))
+        unless $path =~ m{(?:\A|/)SKILL\.md\z} && $path !~ /[\0\r\n]/;
+    $path="./$path" unless $path =~ m{^/};
+    my $data=small($path,512*1024);
+    inspect_skill($data) if defined $data;
+    return fail(msg('Cannot read this file. Check size, access, links and UTF-8 encoding.',
+                    'Lecture impossible. Vérifiez la taille, les accès, les liens et le format UTF-8.'))
+        unless $R->{coverage}{skills_read};
+    my %texts;
+    for my $l (qw(en fr)) {
+        local $lang=$l;
+        $texts{$l}=join("\n",msg('One SKILL.md file read • No instructions executed','Un fichier SKILL.md lu • Aucune instruction exécutée'),
+            msg('The rest of the Mac was not scanned.','Le reste du Mac n’a pas été analysé.'),
+            priorities($R),'',msg('Limits','Limites'),
+            msg('Typography and quoted examples can match. A clean result cannot guarantee safety. Linked scripts were not read.',
+                'La typographie et les exemples cités peuvent correspondre. L’absence de signal ne garantit pas la sécurité. Les scripts liés restent hors périmètre.'))."\n";
+    }
+    print $native ? JSON::PP->new->canonical->encode(\%texts) : $texts{$lang};
+    return 0;
+}
+
+sub compare_mode {
+    my ($native,@paths)=@_;
+    my $a=read_snapshot($paths[0]);
+    my $b=read_snapshot($paths[1]);
+    return fail(msg('Invalid or unavailable JMC snapshot.','Relevé JMC invalide ou inaccessible.')) unless $a && $b;
+    if ($native) {
+        my %diff;
+        for my $l (qw(en fr)) {local $lang=$l; $diff{$l}=differences($a,$b)}
+        print JSON::PP->new->canonical->encode(\%diff);
+    } else {print differences($a,$b)}
+    return 0;
+}
+
 sub audit {
     my ($usr,$base,$test)=@_;
     local ($home,$root,$lib,$fake,$src)=($usr,$base,"$usr/Library",$test,'macOS');
@@ -1086,6 +1431,8 @@ sub audit {
     classify_hosts();
     progress(msg('4/4  ChatGPT and Codex local records','4/4  Traces locales de ChatGPT et Codex'));
     codex();
+    agent_files() if $agents;
+    skill_folders() if $skills;
     $R->{partial}=keys(%{$R->{warnings}})?1:0;
     return $R;
 }
@@ -1155,6 +1502,7 @@ sub report {
             msg('Partial scan. See the limitations at the end of this report.',
                 'Contrôle partiel. Voir les limites en fin de rapport.') :
             msg('Scan complete within the stated scope.','Parcours terminé dans le périmètre prévu.'),
+        priorities($r),
         '', '1   UMBER FINCH', $uf,
         result_lines($r,qw(UF_BIN UF_INIT UF_2 UF_WORKER UF_3 UF_OTHER)),
     );
@@ -1191,8 +1539,8 @@ sub report {
     push @text,'',msg('4   LOCAL CONFIGURATION','4   CONFIGURATION LOCALE'), $redir,
         msg('No network connection was attempted.',
             'Aucune connexion réseau n’a été tentée.'),
-        privacy_lines($r), new_checks($r),
-        '',msg('10   SCOPE AND LIMITATIONS','10   PORTÉE ET LIMITES');
+        privacy_lines($r), new_checks($r), safety_lines($r),
+        '',msg('12   SCOPE AND LIMITATIONS','12   PORTÉE ET LIMITES');
     my $c=$r->{coverage};
     push @text,sprintf(msg('Chromium cache keys %d • SQLite databases %d • Network state files %d',
                            'Clés Chromium %d • Bases SQLite %d • Fichiers d’état réseau %d'),
@@ -1431,7 +1779,7 @@ sub app_output {
         local $lang=$l;
         $texts{$l}=report($r);
     }
-    return JSON::PP->new->canonical->encode({%texts,partial=>0+$r->{partial},version=>VERSION_DIAG});
+    return JSON::PP->new->canonical->encode({%texts,snapshot=>snapshot($r),partial=>0+$r->{partial},version=>VERSION_DIAG});
 }
 sub usage {
     my $header='JMC-Privacy-Inspector.command   |   macOS   |   '.VERSION_DIAG."\n\n";
@@ -1445,6 +1793,11 @@ Utilisation   ./JMC-Privacy-Inspector.command [--lang fr|en|auto] [--ressources]
   --json                   Résultats agrégés sur la sortie standard
   --ressources             Rechercher des termes dans Claude, ChatGPT et Codex
   --base-journaux          Compter des lignes ciblées de la base locale de journaux Codex
+  --skills                 Lire les SKILL.md de la session sans les exécuter
+  --skill-file CHEMIN      Lire uniquement le fichier SKILL.md indiqué
+  --agents                 Vérifier les autorisations déclarées de quatre agents
+  --releve   --snapshot    Compteurs JSON pour comparaison, sur la sortie standard
+  --comparer A.json B.json Comparer deux relevés sans lancer de diagnostic
   --aide     --help        Afficher cette aide sans diagnostic
 
 Lancez le diagnostic depuis votre session, sans sudo. En mode interactif,
@@ -1461,6 +1814,11 @@ Usage   ./JMC-Privacy-Inspector.command [--lang en|fr|auto] [--resources] [--log
   --json                   Write aggregate results to standard output
   --resources              Look for terms in Claude, ChatGPT and Codex files
   --log-db                 Count selected rows in the local Codex log database
+  --skills                 Review user SKILL.md files without running them
+  --skill-file PATH        Read only the specified SKILL.md file
+  --agents                 Check four agents’ declared user permissions
+  --snapshot               Print comparison counters as JSON to standard output
+  --compare A.json B.json  Compare two snapshots without running a check
   --help    --aide         Show this help without running a scan
 
 Run from your own account, without sudo. In interactive mode, Return quits
@@ -1471,7 +1829,9 @@ HELP
 sub main {
     binmode STDOUT,':encoding(UTF-8)';
     binmode STDERR,':encoding(UTF-8)';
-    my %modes=('--app-output'=>'app','--text'=>'text','--texte'=>'text','--report'=>'report','--rapport'=>'report',
+    my (@compare,$selected);
+    local ($skills,$agents)=(0,0);
+    my %modes=('--snapshot'=>'snapshot','--releve'=>'snapshot','--app-output'=>'app','--text'=>'text','--texte'=>'text','--report'=>'report','--rapport'=>'report',
                '--json'=>'json','--help'=>'help','--aide'=>'help','-h'=>'help');
     local $resources=0;
     local $logdb=0;
@@ -1490,16 +1850,32 @@ sub main {
             $resources=1;
         } elsif (!$logdb && ($a eq '--log-db' || $a eq '--base-journaux')) {
             $logdb=1;
+        } elsif (!$skills && $a eq '--skills') {
+            $skills=1;
+        } elsif (!$agents && $a eq '--agents') {
+            $agents=1;
+        } elsif (!$mode && ($a eq '--skill-file' || $a eq '--app-skill')) {
+            $selected=shift @args;
+            $mode=$a eq '--app-skill'?'appskill':'single';
+            $bad=1 unless defined $selected && $selected !~ /^--/;
+        } elsif (!$mode && ($a eq '--compare' || $a eq '--comparer' || $a eq '--app-compare')) {
+            $mode=$a eq '--app-compare'?'appcompare':'compare';
+            @compare=splice(@args,0,2);
+            $bad=1 unless @compare==2 && !grep {/^--/} @compare;
+            pop @compare if $mode eq 'appcompare' && ($compare[1]//'') eq '-';
         } elsif (!$mode && exists $modes{$a}) {
             $mode=$modes{$a};
         } else { $bad=1; }
     }
     $lang=language($requested//'auto');
+    $bad=1 if (@compare || defined $selected) && ($skills || $agents || $logdb || $resources);
     if ($bad) { print STDERR usage(); return 64; }
     if ($mode eq 'help') { print usage(); return 0; }
     return fail(msg('This tool requires macOS.','Cet outil est destiné à macOS.')) unless $^O eq 'darwin';
     return fail(msg('Run from your own account, without sudo.',
                     'Exécutez le diagnostic depuis votre session, sans sudo.')) if $>==0 || $< != $>;
+    return one_skill($mode eq 'appskill',$selected) if defined $selected;
+    return compare_mode($mode eq 'appcompare',@compare) if @compare;
     my $dir=(getpwuid($<))[7];
     return fail(msg('Could not verify the current home folder.',
                     'Impossible de vérifier le dossier de la session.'))
@@ -1511,6 +1887,7 @@ sub main {
     }
     my $r=audit($dir,'',0);
     $r->{date}=strftime('%Y-%m-%d',localtime);
+    if ($mode eq 'snapshot') { print JSON::PP->new->canonical->encode(snapshot($r)),"\n";return 0; }
     if ($mode eq 'app') { print app_output($r); return 0; }
     if ($mode eq 'json') {
         print JSON::PP->new->canonical->pretty->encode($r);

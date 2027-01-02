@@ -1,6 +1,23 @@
 # JMC Privacy Inspector · Guide facultatif
 
-**Version 1.6.0** *pour macOS* · [Présentation](../README.fr.md) · [Fiche technique](technical.fr.md) · [English guide](guide.en.md)
+**Version 1.7.0** *pour macOS* · [Présentation](../README.fr.md) · [Fiche technique](technical.fr.md) · [English guide](guide.en.md)
+
+## Avant et après une mise à jour
+
+1. Choisissez les contrôles utiles sur l’accueil. Les quatre options sont indépendantes et désactivées au départ. Les deux plus anciennes sont sous **Ressources et journaux avancés**.
+2. Lancez le diagnostic et vérifiez **Portée et limites**. Dans **Enregistrer…**, sélectionnez **Relevé JSON pour comparaison…**. Choisissez un nouveau nom dans un dossier privé non synchronisé. Le rapport texte sert à la lecture.
+3. Après la mise à jour, refaites le diagnostic avec les mêmes options, dans la même session. Cliquez sur **Comparer…** et ouvrez le relevé précédent. Pour deux fichiers déjà enregistrés, utilisez **Comparer deux relevés JSON…** à l’accueil, dans l’ordre avant puis après.
+4. Vérifiez d’abord les sources lues. Une baisse peut venir d’un accès refusé ou d’un cache purgé. Des totaux identiques peuvent recouvrir des éléments différents. Si les options diffèrent, les compteurs ne sont pas comparés.
+
+Les relevés utilisent le format JMC 1.7. Les anciens rapports texte et la sortie technique `--json` ne sont pas des relevés. Aucun historique automatique. L’enregistrement d’un résultat de comparaison produit un texte, sans modifier les deux relevés.
+
+## Examiner les consignes et les droits
+
+Utilisez **Vérifier un SKILL.md…** pour choisir un seul fichier local, sans diagnostic du Mac. Le contrôle automatique facultatif couvre les dossiers indiqués dans la fiche technique. Le diagnostic lit le texte sans exécuter les instructions. Le rapport groupe les signaux par famille et masque les noms et extraits. Pour isoler un doute, vérifiez un fichier à la fois.
+
+Relisez les passages concernés dans un éditeur qui affiche les caractères invisibles. Un émoji, une citation ou un exemple de sécurité peuvent déclencher un signal. Pour un agent, vérifiez si vous avez voulu lui donner l’accès indiqué. Une permission déclarée ne prouve pas qu’elle a été utilisée. Aucun bouton ne modifie les réglages.
+
+## Guide du menu Terminal
 
 Dans l’application Mac, **Voir un exemple** présente des données fictives. Après un diagnostic, consultez **Portée et limites** pour connaître les sources qui ont pu être lues. Si vous refusez un accès, vous pouvez conserver un résultat partiel. Le menu **G** appartient à la version Terminal.
 

@@ -1,5 +1,5 @@
 {
-  "version": "1.6.0",
+  "version": "1.7.0",
   "date": "2027-01-01",
   "partial": 1,
   "warnings": {
@@ -26,7 +26,15 @@
     "codex_resources": 3,
     "log_db_requested": 1,
     "log_db": 1,
-    "log_rows": 35
+    "log_rows": 35,
+    "agents_requested": 1,
+    "skills_requested": 1,
+    "agent_0": 1,
+    "agent_1": 1,
+    "agent_2": 1,
+    "agent_3": 1,
+    "skills_read": 18,
+    "skill_roots": 3
   },
   "findings": {
     "DATA": {
@@ -124,6 +132,25 @@
     },
     "DB_META": {
       "ChatGPT / Codex": 1
+    },
+    "AG_WIDE": {
+      "Cursor CLI": 1
+    },
+    "AG_ALLOW": {
+      "Cursor CLI": 2
+    },
+    "AG_EDIT": {
+      "Codex": 1
+    },
+    "AG_RESTRICT": {
+      "Claude Code": 1,
+      "Gemini CLI": 1
+    },
+    "SK_INVISIBLE": {
+      "Codex": 1
+    },
+    "SK_OVERRIDE": {
+      "Claude Code": 1
     }
   },
   "cache_days": {

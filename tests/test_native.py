@@ -32,12 +32,12 @@ def render(sample):
 
 class NativeBridge(unittest.TestCase):
     def test_allowed_fields(self):
-        self.assertEqual(set(render(SAMPLE)), {"en","fr","partial","version"})
+        self.assertEqual(set(render(SAMPLE)), {"en","fr","partial","version","snapshot"})
 
-    def test_all_ten_sections(self):
+    def test_all_twelve_sections(self):
         obj=render(SAMPLE)
         for lang in ("fr","en"):
-            for i in range(1,11):
+            for i in range(1,13):
                 self.assertIn(f"\n{i}   ",obj[lang])
 
     def test_example_localization(self):

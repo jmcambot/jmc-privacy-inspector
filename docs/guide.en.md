@@ -1,6 +1,23 @@
 # JMC Privacy Inspector · Optional guide
 
-**Version 1.6.0** *for macOS* · [Overview](../README.md) · [Technical reference](technical.en.md) · [Guide en français](guide.fr.md)
+**Version 1.7.0** *for macOS* · [Overview](../README.md) · [Technical reference](technical.en.md) · [Guide en français](guide.fr.md)
+
+## Before and after an update
+
+1. Pick your checks on the home screen. All four switches start off. The two older options are under **Resources and advanced logs**.
+2. Run the check and review **Scope and limitations**. Under **Save…**, choose **JSON snapshot for comparison…**. Pick a new name in a private, unsynced folder. The text report is for reading.
+3. After the update, run the same checks under the same account. Select **Compare…** and choose your earlier snapshot. If both files are already saved, choose **Compare two JSON snapshots…** from the home screen, selecting the earlier file first.
+4. Review the sources read before interpreting higher or lower counts. Access restrictions or cleared caches can change results. Equal counts can describe different items. If the options differ, the tool skips the comparison.
+
+Only JMC 1.7 snapshots are supported. Earlier text reports and the detailed `--json` output cannot be compared. There is no automatic history. Saving a comparison creates a text report and leaves both snapshots intact.
+
+## Reviewing instructions and access
+
+Use **Check one SKILL.md…** to select a local file without scanning the Mac. The optional scan covers the folders listed in the technical reference. It never follows instructions. Findings are grouped by family without filenames or excerpts. To narrow down a concern, inspect one file at a time.
+
+Review the original text in an editor that reveals invisible characters. Emoji, quotes and security examples can match. For agents, check whether you intended to grant the reported access. A declared permission does not establish use. No control changes settings.
+
+## Terminal menu guide
 
 In the Mac app, **View sample** displays fictional data. After a check, review **Scope and limitations** to see which sources could be read. Declining access can leave you with a partial result. Menu **G** belongs to the Terminal edition.
 

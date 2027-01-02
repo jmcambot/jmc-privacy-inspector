@@ -2,6 +2,34 @@
 
 [English overview](README.md) · [Présentation en français](README.fr.md)
 
+## 1.7.0
+
+### Français
+
+La version 1.7.0 aide à relire les autorisations et les instructions locales des assistants IA. Elle fonctionne en français et en anglais, sans nettoyage automatique ni envoi de résultats.
+
+- **Autorisations des agents** · Vérifiez certaines règles déclarées pour Claude Code, Codex, Cursor CLI et Gemini CLI. Les droits effectifs peuvent varier selon le projet et les politiques appliquées.
+- **SKILL.md** · Examinez un fichier avant installation ou activez le contrôle des dossiers de compétences de la session. Le diagnostic repère certains caractères invisibles et formulations à vérifier sans suivre les instructions.
+- **Comparaison** · Enregistrez volontairement un relevé JSON 1.7 et comparez-le au diagnostic suivant. Vous pouvez aussi comparer deux relevés sans lancer de diagnostic. Les options doivent correspondre.
+- **Priorités** · La synthèse classe les observations et explique les limites de lecture. Un indicateur seul ne démontre ni exécution ni transfert.
+
+Choisissez **jmc-privacy-inspector-1.7.0-macOS.zip** pour l’application universelle, signée par TellMePlus SA et notarisée par Apple. Elle nécessite macOS 13 ou ultérieur avec le Perl du système. Les quatre options sont désactivées au départ. Le rapport texte et le relevé de comparaison sont distincts et doivent rester privés.
+
+**jmc-privacy-inspector-1.7.0.zip** contient le script autonome en texte clair, les sources Swift, les 160 tests et la documentation sous licence MIT. Seule l’application de distribution bénéficie de la signature et de la notarisation. Chaque archive possède sa propre empreinte SHA-256.
+
+### English
+
+Version 1.7.0 helps you review local AI agent permissions and instructions in English or French. It never cleans up files or sends your results.
+
+- **Agent permissions** · Check selected user declarations for Claude Code, Codex, Cursor CLI and Gemini CLI. Effective permissions may vary with project rules and managed policies.
+- **SKILL.md** · Review one file before installation or opt into the check of supported user skill folders. It flags selected invisible characters and wording worth reviewing without following any instructions.
+- **Comparison** · Explicitly save a 1.7 JSON snapshot for the next check, or compare two saved snapshots without scanning. The options must match.
+- **Priorities** · The summary groups observations and explains coverage limits. A signal alone does not establish execution or transmission.
+
+Choose **jmc-privacy-inspector-1.7.0-macOS.zip** for the universal Mac application signed by TellMePlus SA and notarized by Apple. It requires macOS 13 or later with system Perl. All four optional checks start off. Text reports and comparison snapshots are separate and should stay private.
+
+**jmc-privacy-inspector-1.7.0.zip** includes the standalone plain-text script, Swift sources, 160 tests and documentation under the MIT license. Signing and notarization cover only the distributed app. Both ZIPs have individual SHA-256 checksums.
+
 ## 1.6.0
 
 ### Français

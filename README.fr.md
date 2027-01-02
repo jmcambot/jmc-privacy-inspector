@@ -2,21 +2,28 @@
 
 *pour macOS*　 ·　 [English](README.md) · **Français**　 |　 [Exemple de rapport](examples/report.fr.txt) · [Code source](JMC-Privacy-Inspector.command) · [Fiche technique](docs/technical.fr.md)
 
-![macOS · Perl 5 · Français et anglais · 136 tests sur données fictives · Sans envoi · MIT](docs/status.fr.svg)
+![macOS · Perl 5 · Français et anglais · 160 tests sur données fictives · Sans envoi · MIT](docs/status.fr.svg)
 
 **Quelles traces de Claude et de Codex restent sur mon Mac ?** J’ai créé cet outil pour voir ce que mon Mac conserve après une mise à jour ou une désinstallation.
 
 **Le diagnostic s’exécute en lecture seule.** Il ne contacte aucun serveur, ne modifie aucun réglage et ne supprime rien. Vous pouvez consulter le résultat et quitter sans l’enregistrer.
 
-## Nouveauté de la version 1.6.0 · Une application Mac native
+## Nouveautés de la version 1.7.0
 
-**[Télécharger l’application Mac (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.6.0/jmc-privacy-inspector-1.6.0-macOS.zip)** · [Empreinte SHA-256](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.6.0/jmc-privacy-inspector-1.6.0-macOS.zip.sha256)
+- **Autorisations des agents** · Consultez les règles déclarées de Claude Code, Codex, Cursor CLI et Gemini CLI. Le diagnostic reste dans les réglages de la session.
+- **Fichiers SKILL.md** · Repérez certains caractères invisibles et des consignes à vérifier. Vous pouvez aussi examiner un seul fichier avant son installation, sans l’exécuter.
+- **Comparaison** · Enregistrez un relevé JSON avant une mise à jour. Choisissez **Comparer…** après le diagnostic suivant. Vous pouvez aussi comparer deux relevés depuis l’accueil, sans nouvelle analyse.
+- **Priorités** · La synthèse indique les points à examiner en premier, ceux qui demandent du contexte et les informations utiles pour les interpréter. Une observation locale ne prouve aucun envoi.
+
+## Application Mac
+
+**[Télécharger l’application Mac (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.0/jmc-privacy-inspector-1.7.0-macOS.zip)** · [Empreinte SHA-256](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.0/jmc-privacy-inspector-1.7.0-macOS.zip.sha256)
 
 Pour Mac Intel et Apple Silicon sous macOS 13 ou ultérieur avec le Perl du système. L’application est signée avec le certificat Developer ID de TellMePlus SA et notarisée par Apple.
 
 1. Décompressez le ZIP et ouvrez **JMC Privacy Inspector.app**. macOS peut demander une confirmation à la première ouverture. Gardez ses protections actives.
-2. Cliquez sur **Voir un exemple** pour découvrir un rapport fictif. Choisissez **Lancer le diagnostic** pour examiner votre Mac. Les deux contrôles facultatifs sont désactivés par défaut.
-3. Consultez **Portée et limites**. Vous pouvez refuser les demandes d’accès de macOS et changer la langue du rapport sans relancer le diagnostic. **Enregistrer…** permet de créer un fichier texte dans un dossier privé de votre choix.
+2. Cliquez sur **Voir un exemple** pour découvrir un rapport fictif. Choisissez **Lancer le diagnostic** pour examiner votre Mac. Les quatre contrôles facultatifs sont désactivés par défaut.
+3. Consultez **Portée et limites**. Vous pouvez refuser les demandes d’accès de macOS et changer la langue du rapport sans relancer le diagnostic. **Enregistrer…** propose un rapport texte et un relevé JSON distinct pour les comparaisons. Conservez-les dans un dossier privé. Aucun enregistrement automatique.
 
 ## Ce que vérifie le diagnostic
 
@@ -28,7 +35,7 @@ Les contrôles de Claude Desktop, d’Umber Finch, de Glistening Summit, des cac
 
 ## Lire un résultat
 
-Le [rapport fictif](examples/report.fr.txt) montre les deux contrôles facultatifs. Les compteurs peuvent se recouper.
+Le [rapport fictif](examples/report.fr.txt) montre les quatre contrôles facultatifs. Les compteurs peuvent se recouper.
 
 | Observation | Comment l’interpréter |
 | --- | --- |
@@ -40,11 +47,11 @@ Le [rapport fictif](examples/report.fr.txt) montre les deux contrôles facultati
 
 ## Code source et Terminal
 
-**[Télécharger les sources 1.6.0 (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.6.0/jmc-privacy-inspector-1.6.0.zip)** · [Empreinte SHA-256](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.6.0/jmc-privacy-inspector-1.6.0.zip.sha256)
+**[Télécharger les sources 1.7.0 (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.0/jmc-privacy-inspector-1.7.0.zip)** · [Empreinte SHA-256](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.0/jmc-privacy-inspector-1.7.0.zip.sha256)
 
 L’archive contient [les sources de l’application et les instructions de compilation](native/README.md). Pour utiliser le script autonome dans Terminal, suivez ces étapes.
 
-1. Décompressez le ZIP et ouvrez le dossier **jmc-privacy-inspector-1.6.0**. Le [script en texte clair](JMC-Privacy-Inspector.command) est sans signature ni notarisation. Sur un Mac professionnel, suivez les consignes du service informatique.
+1. Décompressez le ZIP et ouvrez le dossier **jmc-privacy-inspector-1.7.0**. Le [script en texte clair](JMC-Privacy-Inspector.command) est sans signature ni notarisation. Sur un Mac professionnel, suivez les consignes du service informatique.
 2. Double-cliquez sur **JMC-Privacy-Inspector.command**. Si macOS empêche l’ouverture, gardez ses protections actives et faites vérifier le fichier. Vous pouvez refuser l’accès aux données protégées.
 3. Lisez le résultat dans Terminal, en particulier la rubrique **Portée et limites**. Vous pouvez laisser les navigateurs ouverts. La lecture des caches peut prendre quelques minutes.
 
@@ -67,19 +74,23 @@ Le script utilise le Perl de macOS (`/usr/bin/perl`) et des [outils système](do
 ./JMC-Privacy-Inspector.command --json
 ```
 
-La langue est choisie automatiquement, sauf si vous utilisez `--lang`. Les clés JSON restent les mêmes dans les deux langues. Seuls **R**, `--rapport` ou `--report` créent un rapport.
+La langue est choisie automatiquement, sauf si vous utilisez `--lang`. Les clés JSON restent les mêmes dans les deux langues. Utilisez **R**, `--rapport` ou `--report` pour enregistrer un rapport texte. Le mode `--releve` fournit les compteurs de comparaison sur la sortie standard.
 
-### Deux contrôles facultatifs
+### Quatre contrôles facultatifs
 
 Le double-clic les laisse désactivés. Leur lecture peut prendre plus de temps.
 
+- `--agents` vérifie certaines autorisations déclarées dans la session.
+- `--skills` lit les fichiers SKILL.md des dossiers de compétences pris en charge.
 - `--ressources` recherche des termes dans certains fichiers de Claude Desktop, de ChatGPT et de Codex. Le script ne les exécute pas.
 - `--base-journaux` ajoute des comptages dans la base locale de journaux de Codex. Les archives de conversations restent exclues.
 
-Pour inclure les deux et afficher le résultat sans l’enregistrer, utilisez cette commande.
+La première commande inclut les quatre options sans enregistrer le résultat. Les deux autres vérifient un fichier seul ou comparent deux relevés JMC 1.7 existants.
 
 ```sh
-./JMC-Privacy-Inspector.command --lang fr --texte --ressources --base-journaux
+./JMC-Privacy-Inspector.command --lang fr --texte --ressources --base-journaux --agents --skills
+./JMC-Privacy-Inspector.command --lang fr --skill-file ./SKILL.md
+./JMC-Privacy-Inspector.command --lang fr --comparer avant.json apres.json
 ```
 
 ## Vos données

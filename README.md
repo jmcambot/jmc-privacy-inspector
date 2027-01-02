@@ -2,21 +2,28 @@
 
 *for macOS*　 ·　 **English** · [Français](README.fr.md)　 |　 [Sample report](examples/report.en.txt) · [Source code](JMC-Privacy-Inspector.command) · [Technical reference](docs/technical.en.md)
 
-![macOS · Perl 5 · English and French · 136 tests with synthetic data · No uploads · MIT](docs/status.en.svg)
+![macOS · Perl 5 · English and French · 160 tests with synthetic data · No uploads · MIT](docs/status.en.svg)
 
 **What traces of Claude and Codex remain on my Mac?** I wrote this tool to see what my Mac keeps after I update or remove an app.
 
 **The check runs in read-only mode.** It contacts no servers, changes no settings and deletes nothing. You can read the results and quit without saving a report.
 
-## New in 1.6.0 · A native Mac app
+## New in 1.7.0
 
-**[Download the Mac app (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.6.0/jmc-privacy-inspector-1.6.0-macOS.zip)** · [SHA-256 checksum](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.6.0/jmc-privacy-inspector-1.6.0-macOS.zip.sha256)
+- **Agent permissions** · Review selected user rules for Claude Code, Codex, Cursor CLI and Gemini CLI. Project folders stay closed.
+- **SKILL.md files** · Check for invisible characters and instructions worth reviewing. You can also inspect one file before installation without executing it.
+- **Comparison** · Save a JSON snapshot before an update. Select **Compare…** after your next check, or compare two saved snapshots from the home screen without a new scan.
+- **Priorities** · The summary separates findings to review first from those needing context and explains how to interpret them. Local observations alone cannot establish a transfer.
+
+## Mac app
+
+**[Download the Mac app (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.0/jmc-privacy-inspector-1.7.0-macOS.zip)** · [SHA-256 checksum](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.0/jmc-privacy-inspector-1.7.0-macOS.zip.sha256)
 
 For Intel and Apple silicon Macs running macOS 13 or later with system Perl. The app is signed with the Developer ID of TellMePlus SA and notarized by Apple.
 
 1. Unzip the file and open **JMC Privacy Inspector.app**. macOS may ask you to confirm the first launch. Leave security protections enabled.
-2. Select **View sample** to explore a fictional report. Choose **Run check** when you want to examine your Mac. Both optional checks start off.
-3. Read **Scope and limitations**. You can decline macOS access requests. Switch between English and French without scanning again. **Save…** lets you choose a new text file in a private folder.
+2. Select **View sample** to explore a fictional report. Choose **Run check** when you want to examine your Mac. All four optional checks are off by default.
+3. Read **Scope and limitations**. You can decline macOS access requests. Switch between English and French without scanning again. **Save…** offers a readable text report and a separate JSON snapshot for comparison. Keep both private. Nothing is saved automatically.
 
 ## What the inspector checks
 
@@ -28,7 +35,7 @@ The checks for Claude Desktop, Umber Finch, Glistening Summit, Sift web cache en
 
 ## Reading the results
 
-The [fictional report](examples/report.en.txt) shows both optional checks. Counts may overlap.
+The [fictional report](examples/report.en.txt) shows all four optional checks. Counts may overlap.
 
 | Observation | What it tells you |
 | --- | --- |
@@ -40,11 +47,11 @@ The [fictional report](examples/report.en.txt) shows both optional checks. Count
 
 ## Source code and Terminal
 
-**[Download the 1.6.0 source code (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.6.0/jmc-privacy-inspector-1.6.0.zip)** · [SHA-256 checksum](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.6.0/jmc-privacy-inspector-1.6.0.zip.sha256)
+**[Download the 1.7.0 source code (ZIP)](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.0/jmc-privacy-inspector-1.7.0.zip)** · [SHA-256 checksum](https://github.com/jmcambot/jmc-privacy-inspector/releases/download/v1.7.0/jmc-privacy-inspector-1.7.0.zip.sha256)
 
 The source archive includes the [native app and build instructions](native/README.md). To use the standalone script in Terminal, follow these steps.
 
-1. Unzip the download and open **jmc-privacy-inspector-1.6.0**. The [plain-text script](JMC-Privacy-Inspector.command) is unsigned and has not been notarized. On a work Mac, follow your IT team’s guidance.
+1. Unzip the download and open **jmc-privacy-inspector-1.7.0**. The [plain-text script](JMC-Privacy-Inspector.command) is unsigned and has not been notarized. On a work Mac, follow your IT team’s guidance.
 2. Double-click **JMC-Privacy-Inspector.command**. If macOS prevents it from opening, keep the protections enabled and have the file checked. You can decline requests for access to protected data.
 3. Read the results in Terminal, especially **Scope and limitations**. You can leave browsers open. Reading large caches may take a few minutes.
 
@@ -67,19 +74,23 @@ The script uses the Perl interpreter included with macOS (`/usr/bin/perl`) and [
 ./JMC-Privacy-Inspector.command --json
 ```
 
-Language selection is automatic unless you specify `--lang`. JSON keys are the same in both languages. Only **R**, `--report` or `--rapport` creates a report.
+Language selection is automatic unless you specify `--lang`. JSON keys are the same in both languages. Use **R**, `--report` or `--rapport` to save a text report. The `--snapshot` mode prints comparison data to standard output.
 
-### Two optional checks
+### Four optional checks
 
-Double-clicking leaves both off. They can add time to the check.
+Double-clicking leaves all four off. They can add time to the check.
 
+- `--agents` checks selected user-level permission declarations.
+- `--skills` reads SKILL.md files in supported user skill folders.
 - `--resources` looks for terms in selected Claude Desktop, ChatGPT and Codex files without running them.
 - `--log-db` adds counts from the local Codex log database. Conversation archives remain excluded.
 
-To include both and display the results without saving them, run this command.
+To include all four without saving, use the first command. The other commands check a single file or compare two existing JMC 1.7 snapshots.
 
 ```sh
-./JMC-Privacy-Inspector.command --lang en --text --resources --log-db
+./JMC-Privacy-Inspector.command --lang en --text --resources --log-db --agents --skills
+./JMC-Privacy-Inspector.command --lang en --skill-file ./SKILL.md
+./JMC-Privacy-Inspector.command --lang en --compare before.json after.json
 ```
 
 ## Your data

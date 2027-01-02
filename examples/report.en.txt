@@ -1,8 +1,24 @@
 SYNTHETIC EXAMPLE • No Mac was scanned
 
-JMC Privacy Inspector    |    2027-01-01    |    v1.6.0
+JMC Privacy Inspector    |    2027-01-01    |    v1.7.0
 Current user • Read-only scan • No data sent by this script
 Partial scan. See the limitations at the end of this report.
+
+Review first
+  • Broad shell or write rules (Cursor CLI × 1)
+  • Wording about ignoring prior instructions (Claude Code × 1)
+
+Check the context
+  • Workspace writes or automatic edits (Codex × 1)
+  • Invisible characters (Codex × 1)
+  • Possible title field with a cached 2xx response (Chrome × 1)
+  • Git field and MCP marker on one line (ChatGPT / Codex × 1)
+
+Information
+Check that broad permissions are intentional.
+Review the original instructions before using a skill. Quoted examples can also match.
+These observations do not prove execution or a transfer.
+Invisible characters can change how text appears. Check the original file in an editor that reveals them.
 
 1   UMBER FINCH
 A matching filename alone cannot tell you whether a program ran.
@@ -81,7 +97,25 @@ Files checked · 3
 Text can come from shared code, including Windows components.
 The script never queries your hardware ID. A term alone does not establish use.
 
-10   SCOPE AND LIMITATIONS
+10   AGENT PERMISSIONS
+Claude Code · User settings
+  • Standard or restrictive settings × 1
+Codex · User settings
+  • Workspace writes or automatic edits × 1
+Cursor CLI · User settings
+  • Broad shell or write rules × 1
+  • Allow rules × 2
+Gemini CLI · User settings
+  • Standard or restrictive settings × 1
+User declarations only. Project rules, policies and launch flags can change effective access.
+
+11   SKILL.md
+Folders found 3 • Files read 18
+  • Invisible characters (Codex × 1)
+  • Wording about ignoring prior instructions (Claude Code × 1)
+One count per pattern and file. Typography, emoji and quoted examples can match. No instructions were followed.
+
+12   SCOPE AND LIMITATIONS
 Chromium cache keys 120 • SQLite databases 1 • Network state files 0
 Firefox cache entries 0 • Claude logs 2
 Startup files 3 • Browser messaging files 0

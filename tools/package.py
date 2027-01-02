@@ -19,7 +19,7 @@ FILES = (
     "docs/technical.en.md", "docs/technical.fr.md",
     "examples/synthetic.json", "examples/report.en.txt", "examples/report.fr.txt",
     "native/Inspector.swift", "native/Icon.swift", "native/build.py", "native/README.md",
-    "tests/test_native.py", "tests/test_choices.py", "tests/test_languages.py", "tests/test_release.py",
+    "tests/test_inspector17.py", "tests/test_native.py", "tests/test_choices.py", "tests/test_languages.py", "tests/test_release.py",
     "tests/test_scan.py", "tools/example.pl", "tools/package.py",
 )
 

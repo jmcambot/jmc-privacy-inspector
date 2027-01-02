@@ -108,7 +108,7 @@ class Languages(unittest.TestCase):
 
     def report(self, language):
         synthetic = {
-            "version": "1.6.0", "date": "2026-01-02", "partial": 1,
+            "version": "1.7.0", "date": "2026-01-02", "partial": 1,
             "findings": {
                 "APP": {"Applications de la session": 1},
                 "UF_3": {"Claude Desktop": 1},

@@ -1,8 +1,24 @@
 EXEMPLE FICTIF • Aucun Mac analysé
 
-JMC Privacy Inspector    |    2027-01-01    |    v1.6.0
+JMC Privacy Inspector    |    2027-01-01    |    v1.7.0
 Session courante • Lecture seule • Aucune transmission par le script
 Contrôle partiel. Voir les limites en fin de rapport.
+
+À examiner en priorité
+  • Règles larges de commande ou d’écriture (Cursor CLI × 1)
+  • Demande d’ignorer des consignes précédentes (Claude Code × 1)
+
+À vérifier en contexte
+  • Écriture dans l’espace de travail ou modifications automatiques (Codex × 1)
+  • Caractères invisibles (Codex × 1)
+  • Champ de titre possible avec réponse 2xx en cache (Chrome × 1)
+  • Champ Git et marqueur MCP sur la même ligne (ChatGPT / Codex × 1)
+
+Informations
+Vérifiez que les autorisations étendues sont voulues.
+Relisez les consignes avant d’utiliser une compétence. Un exemple cité peut aussi être signalé.
+Ces observations ne prouvent ni exécution ni envoi.
+Les caractères invisibles peuvent modifier l’affichage. Examinez le fichier dans un éditeur qui les révèle.
 
 1   UMBER FINCH
 Le nom d’un fichier ne permet pas de savoir si un programme a été exécuté.
@@ -81,7 +97,25 @@ Fichiers examinés · 3
 Le texte peut provenir de code partagé, y compris de composants Windows.
 Le script ne demande aucun identifiant matériel. Un terme seul ne prouve aucun usage.
 
-10   PORTÉE ET LIMITES
+10   AUTORISATIONS DES AGENTS
+Claude Code · Réglages utilisateur
+  • Réglages standard ou restrictifs × 1
+Codex · Réglages utilisateur
+  • Écriture dans l’espace de travail ou modifications automatiques × 1
+Cursor CLI · Réglages utilisateur
+  • Règles larges de commande ou d’écriture × 1
+  • Règles d’autorisation × 2
+Gemini CLI · Réglages utilisateur
+  • Réglages standard ou restrictifs × 1
+Déclarations utilisateur uniquement. Projets, politiques et options de lancement peuvent modifier les droits réels.
+
+11   SKILL.md
+Dossiers de départ repérés 3 • Fichiers lus 18
+  • Caractères invisibles (Codex × 1)
+  • Demande d’ignorer des consignes précédentes (Claude Code × 1)
+Un comptage par motif et par fichier. Typographie, émojis et exemples cités peuvent correspondre. Aucune instruction suivie.
+
+12   PORTÉE ET LIMITES
 Clés Chromium 120 • Bases SQLite 1 • Fichiers d’état réseau 0
 Entrées Firefox 0 • Journaux de Claude 2
 Fichiers de démarrage 3 • Fichiers de liaison 0

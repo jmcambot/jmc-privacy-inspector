@@ -1,16 +1,55 @@
 # JMC Privacy Inspector · Technical reference
 
-**Version 1.6.0** *for macOS* · [Overview](../README.md) · [User guide](guide.en.md) · [Fiche technique en français](technical.fr.md) · [Accueil en français](../README.fr.md) · [Guide en français](guide.fr.md)
+**Version 1.7.0** *for macOS* · [Overview](../README.md) · [User guide](guide.en.md) · [Fiche technique en français](technical.fr.md) · [Accueil en français](../README.fr.md) · [Guide en français](guide.fr.md)
 
 JMC Privacy Inspector examines local records associated with Claude Desktop, including names related to Umber Finch. It reports web records for `s-cdn.anthropic.com` separately. It also notes explicit entries for that host in the local hosts file. It checks selected Codex records separately, including desktop app logs.
 
 **A web record cannot establish that Claude Desktop ran or that Umber Finch was active.** The findings do not establish data collection or transmission. You can keep the app and leave settings unchanged. For updates, use the [official Claude Desktop download page](https://claude.ai/download) or your IT team’s distribution channel. If you need to preserve the current state for review, leave the original files in place before making any changes.
 
+## Skills, permissions and comparison
+
+`--skills` and `--agents` are independent. Neither starts agents, calls their tools, contacts MCP servers or walks project folders. Project rules, managed policy and launch flags can change effective access.
+
+### Instructions
+
+`--skills` reads files named `SKILL.md` under the `skills` folders of `~/.claude`, `~/.codex`, `~/.cursor`, `~/.gemini` and `~/.agents`. External plugin caches, symlinks, `.git` and `node_modules` are excluded. Limits are four levels below each root, 12,000 entries, 512 files and 16 MiB overall. Each UTF-8 file may be up to 512 KiB. `--skill-file PATH` reads only the selected SKILL.md. Linked documents and scripts stay unopened.
+
+| Code | Counted once per pattern per file |
+|---|---|
+| `SK_BIDI` | Unicode controls that can affect reading order. |
+| `SK_INVISIBLE` | Selected invisible characters, zero-width spaces and Unicode tags. A leading UTF-8 byte order mark is ignored. |
+| `SK_OVERRIDE` | Selected English or French phrases about ignoring previous instructions. |
+| `SK_SECRET` | Transfer wording near a reference to credentials or secrets. |
+| `SK_PIPE` | A download command piped to a shell in the text. |
+
+Simple patterns can miss instructions or flag quotations. Text, skill names, paths and rule values stay out of the report. Results are grouped by family. `skills_read` and `skill_roots` indicate coverage.
+
+### User settings
+
+`--agents` reads up to 1 MiB per file. It checks simple top-level entries in `~/.codex/config.toml` and the workspace network setting, permissions in `~/.claude/settings.json` and `~/.cursor/cli-config.json`, and general and tools fields in `~/.gemini/settings.json`. JSON must be readable without comments. Named profiles are not expanded. Conflicting rules are not resolved. Unsupported keys or formats may be missed.
+
+| Code | Declared setting |
+|---|---|
+| `AG_BYPASS`, `AG_FULL`, `AG_WIDE` | Permission bypass, full access or broad shell or write rule. |
+| `AG_APPROVAL`, `AG_EDIT`, `AG_NETWORK` | Approval prompts disabled, automatic edits or workspace writes, network allowed in workspace-write mode. |
+| `AG_ALLOW`, `AG_DENY`, `AG_HOOK` | Counts of allow rules, deny or exclusion rules and hook event groups. |
+| `AG_RESTRICT`, `AG_CUSTOM` | Standard or restrictive setting, other mode or named profile. |
+
+The summary puts broad permissions, unusual instructions and unexpected hosts entries first. The next group needs context. The last explains limitations. No priority level establishes compromise.
+
+### Comparison snapshot
+
+`--snapshot` or `--releve` prints a `jmc-1.7` object containing a date, partial flag, four option flags and fixed counters. `--compare A.json B.json` or `--comparer A.json B.json` reads two local snapshots of at most 64 KiB each in selection order without running a check. Options must match. Coverage changes and partial checks are flagged. Agent rules are counted per agent. Other findings are aggregated. Snapshots cannot verify the device, establish authenticity or detect substitutions at constant counts. Keep them private.
+
+Internal modes `--app-skill` and `--app-compare` return both languages. The latter can take the current snapshot on standard input. Selected paths briefly appear in the local process arguments and are excluded from reports.
+
+[Claude Code](https://code.claude.com/docs/en/permissions) · [Codex](https://developers.openai.com/codex/config-reference/) · [Gemini CLI](https://geminicli.com/docs/reference/configuration/)
+
 ## Native application
 
 The [SwiftUI application](../native/README.md) runs on macOS 13 or later on Intel and Apple silicon. The release app is signed by TellMePlus SA and notarized by Apple. The app checks the SHA-256 digest of its bundled copy of the script, then runs it through `/usr/bin/perl -T` without a shell. The same system utilities are required for both editions.
 
-The internal `--app-output` mode sends `version`, `partial`, `fr` and `en` over a local pipe as JSON. Both texts describe the same check. Viewing a sample uses bundled fictional data. Saving creates a new text file with permissions of 0600 or stricter. The app never overwrites an existing report.
+The internal `--app-output` mode sends `version`, `partial`, `snapshot`, `fr` and `en` over a local pipe as JSON. Both texts describe the same check. Viewing a sample uses bundled fictional data. Saving creates a new text file with permissions of 0600 or stricter. The app never overwrites an existing report.
 
 ## Running the check
 
@@ -57,7 +96,7 @@ The check refuses root and mismatched real and effective user IDs. It obtains th
 | `1` | Execution or requested file creation failed. A text report may already have appeared on screen. |
 | `64` | Invalid command-line arguments. |
 
-For automation, use `--json` and check the exit status first. Version 1.6 uses the same top-level JSON fields and original French source labels in both languages. It reports 74 possible finding codes and 15 possible warning codes. Read `partial`, `warnings` and `coverage` before interpreting `findings`. Treat a missing counter as zero observations only within the sources checked.
+For automation, use `--json` and check the exit status first. Version 1.7 uses the same top-level JSON fields and original French source labels in both languages. It reports 90 possible finding codes and 15 possible warning codes. Read `partial`, `warnings` and `coverage` before interpreting `findings`. Treat a missing counter as zero observations only within the sources checked.
 
 | Field | Interpretation |
 |---|---|
@@ -169,7 +208,7 @@ Each indicator below counts once per matching physical line in Codex text logs. 
 
 Separately, `WIN_FILE` counts files named `user-assist.json` directly inside the Codex and ChatGPT folders in `~/Library/Application Support` and in `~/.codex`. The script leaves their contents unopened.
 
-### Two independent options
+### Resources and log database
 
 ```sh
 ./JMC-Privacy-Inspector.command --lang en --text --resources --log-db

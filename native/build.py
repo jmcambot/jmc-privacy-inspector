@@ -40,7 +40,7 @@ def build(dest, preview=False):
         info = dict(CFBundleName=NAME, CFBundleDisplayName=NAME, CFBundleDevelopmentRegion="en",
                     CFBundleIdentifier="com.jmcambot.privacy-inspector", CFBundleExecutable=exe.name,
                     CFBundlePackageType="APPL", CFBundleInfoDictionaryVersion="6.0", CFBundleIconFile="AppIcon",
-                    CFBundleShortVersionString=version, CFBundleVersion="160", CFBundleLocalizations=["en","fr"],
+                    CFBundleShortVersionString=version, CFBundleVersion="170", CFBundleLocalizations=["en","fr"],
                     LSMinimumSystemVersion="13.0", NSHighResolutionCapable=True, NSPrincipalClass="NSApplication",
                     NSHumanReadableCopyright="© Jean-Michel Cambot · MIT",
                     InspectorSHA256=hashlib.sha256(SCRIPT.read_bytes()).hexdigest())
